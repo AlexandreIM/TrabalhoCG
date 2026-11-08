@@ -4129,3 +4129,33 @@ O SPEC promete mais do que temos ([SPEC.md:110](SPEC.md#L110)):
 | Shadow mapping com PCF | **falta** |
 
 Esses itens têm que entrar até a entrega, então vale incluí-los no planejamento. Quer que eu comece pelo Toon Shading? É o mais simples, e também resolveria as costas escuras do Red, porque a quantização define um nível mínimo de claridade.
+
+===== USUÁRIO [2026-11-07 21:25:47] =====
+<ide_opened_file>The user opened the file /home/rafastephanou/Projects/ProjetoCG/TrabalhoCG/data/FONTES.txt in the IDE. This may or may not be related to the current task.</ide_opened_file>
+Por que nao consigo dar push?
+
+----- CLAUDE [2026-11-07 21:26:17] -----
+O push é recusado porque **o GitHub tem um commit que o seu computador não tem**. Os dois históricos se separaram depois do commit `610ee10 Relatorio`:
+
+```
+                 ┌── 9a4633a "Relatorio melhorado"         (só no GitHub, 03/11)
+610ee10 ─────────┤
+                 └── 93ca133 "IA: Textura de passaro..."   (só local, 07/11)
+```
+
+O commit do GitHub foi feito em 03/11, no seu nome (Rafael Stephanou), e só mexe no `Relatorio.md`. Provavelmente você editou o relatório pela página do GitHub ou em outro computador. O Git não deixa enviar o seu commit por cima, porque isso apagaria esse.
+
+**A solução é juntar os dois antes de enviar.** Simulei a junção (merge) e **não há conflitos**: os dois commits mexem no `Relatorio.md`, mas em partes diferentes.
+
+Pelo terminal:
+
+```bash
+git pull          # traz o commit do GitHub e junta com o seu
+git push
+```
+
+Se o `git pull` abrir um editor pedindo a mensagem do merge, é só salvar e fechar. Pelo VS Code, o botão **Sync Changes** no painel Source Control faz as duas coisas.
+
+O `prompt_history.txt` tem alterações ainda não commitadas, mas isso não atrapalha, porque o commit do GitHub não mexe nele.
+
+Quer que eu faça o pull e o push por aqui?
