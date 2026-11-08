@@ -19,7 +19,7 @@ uniform mat4 view;
 uniform mat4 projection;
 
 // Identificador que define qual objeto está sendo desenhado no momento
-#define SPHERE  0
+#define RED     0
 #define BUNNY   1
 #define PLANE   2
 #define TERRAIN 3
@@ -72,33 +72,14 @@ void main()
 	// Coeficiente de refletância difusa
 	vec3 Kd0;
 
-    if ( object_id == SPHERE )
+    if ( object_id == RED )
     {
-        // PREENCHA AQUI as coordenadas de textura da esfera, computadas com
-        // projeção esférica EM COORDENADAS DO MODELO. Utilize como referência
-        // o slides 134-150 do documento Aula_20_Mapeamento_de_Texturas.pdf.
-        // A esfera que define a projeção deve estar centrada na posição
-        // "bbox_center" definida abaixo.
+        // Coordenadas de textura do modelo do jogador, obtidas do arquivo OBJ.
+        U = texcoords.x;
+        V = texcoords.y;
 
-        // Você deve utilizar:
-        //   função 'length( )' : comprimento Euclidiano de um vetor
-        //   função 'atan( , )' : arcotangente. Veja https://en.wikipedia.org/wiki/Atan2.
-        //   função 'asin( )'   : seno inverso.
-        //   constante M_PI
-        //   variável position_model
-
-        vec4 bbox_center = (bbox_min + bbox_max) / 2.0;
-        vec4 d = position_model - bbox_center;
-
-        float rho   = length(d);
-        float theta = atan(d.x,d.z);
-        float phi   = asin(d.y / rho);
-
-        U = (theta + M_PI) / 2.0 / M_PI;
-        V = (phi + M_PI_2) / M_PI;
-
-		// Obtemos a refletância difusa a partir da leitura da imagem TextureImage0
-		Kd0 = texture(TextureImage0, vec2(U,V)).rgb;
+        // Obtemos a refletância difusa a partir da leitura da imagem TextureImage2
+        Kd0 = texture(TextureImage2, vec2(U,V)).rgb;
     }
     else if ( object_id == BUNNY )
     {

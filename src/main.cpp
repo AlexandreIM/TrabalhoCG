@@ -154,6 +154,8 @@ float PlayerGravity(bool diving);
 float PlayerAirGravity(bool diving, float horizontal_speed, float vertical_speed);
 float PlayerSlopeAlongHeading(float x, float z);
 void  PlacePlayerOnGround();
+void  PlayerTargetOrientation(glm::vec4& forward, glm::vec4& up);
+void  UpdatePlayerOrientation(float delta_t);
 float PlayerDistanceToTerrain(float cx, float cy, float cz, float* contact_x, float* contact_z);
 
 // Funções abaixo renderizam como texto na janela OpenGL algumas matrizes e
@@ -242,13 +244,16 @@ float g_PlayerHeading = 0.0f;  // Rumo: ângulo, no plano XZ, entre a direção 
 float g_PlayerSpeed = 5.0f; // No chão: velocidade ao longo da superfície do terreno, em unidades por segundo
 float g_PlayerVH = 0.0f;    // No ar: componente horizontal da velocidade (na direção do rumo) ...
 float g_PlayerVY = 0.0f;    // ... e componente vertical
-float g_PlayerRollAngle = 0.0f; // Ângulo acumulado de rotação da esfera, rolando sobre o terreno
+glm::vec4 g_PlayerForward = glm::vec4(1.0f,0.0f,0.0f,0.0f); // Orientação do modelo do jogador: para onde sua frente aponta ...
+glm::vec4 g_PlayerUp      = glm::vec4(0.0f,1.0f,0.0f,0.0f); // ... e para onde seu topo aponta. Veja UpdatePlayerOrientation().
 bool  g_PlayerOnGround = true;
+
+#define PLAYER_ORIENTATION_RATE 12.0f // Taxa com que o modelo do jogador gira até a orientação desejada, por segundo
 
 #define PLAYER_MAX_HEADING       1.0471976f // Rumo máximo para cada lado (60 graus): o jogador sempre avança em +x
 #define PLAYER_STEER_SENSITIVITY 0.005f     // Radianos de rumo por pixel de movimento do mouse
 
-#define PLAYER_MIN_SPEED   5.0f  // Limite inferior da velocidade: o jogador nunca fica mais lento que isso, nem para, nem anda para trás
+#define PLAYER_MIN_SPEED   3.0f  // Limite inferior da velocidade: o jogador nunca fica mais lento que isso, nem para, nem anda para trás
 #define PLAYER_GRAVITY     16.0f // Aceleração da gravidade. Maior que a real (9.8), para que as descidas acelerem mais o jogador.
 
 // Multiplicadores da gravidade, os mesmos no chão e no ar (veja PlayerGravity())
@@ -366,11 +371,12 @@ int main(int argc, char* argv[])
     // Carregamos duas imagens para serem utilizadas como textura
     LoadTextureImage("../../data/red_brick_diff_1k.jpg");      // TextureImage0
     LoadTextureImage("../../data/rocky_terrain_02_diff_1k.jpg"); // TextureImage1
+    LoadTextureImage("../../data/red_texture.png");            // TextureImage2
 
     // Construímos a representação de objetos geométricos através de malhas de triângulos
-    ObjModel spheremodel("../../data/sphere.obj");
-    ComputeNormals(&spheremodel);
-    BuildTrianglesAndAddToVirtualScene(&spheremodel);
+    ObjModel redmodel("../../data/red.obj");
+    ComputeNormals(&redmodel);
+    BuildTrianglesAndAddToVirtualScene(&redmodel);
 
     ObjModel bunnymodel("../../data/bunny.obj");
     ComputeNormals(&bunnymodel);
@@ -432,11 +438,12 @@ int main(int argc, char* argv[])
         float delta_t = current_time - previous_time;
         previous_time = current_time;
         UpdatePlayer(delta_t);
+        UpdatePlayerOrientation(delta_t);
 
         // Atualizamos os chunks do terreno ao redor da posição do jogador.
         Terrain_Update(g_PlayerX);
 
-        // O jogador (por enquanto, a esfera) fica apoiado sobre o terreno.
+        // O centro do jogador, usado para desenhá-lo e para posicionar a câmera.
         glm::vec4 player_position = glm::vec4(g_PlayerX, g_PlayerY, g_PlayerZ, 1.0f);
 
         // Sem o botão direito pressionado, a câmera fica travada atrás do
@@ -518,22 +525,30 @@ int main(int argc, char* argv[])
         glUniformMatrix4fv(g_view_uniform       , 1 , GL_FALSE , glm::value_ptr(view));
         glUniformMatrix4fv(g_projection_uniform , 1 , GL_FALSE , glm::value_ptr(projection));
 
-        #define SPHERE  0
+        #define RED     0
         #define BUNNY   1
         #define PLANE   2
         #define TERRAIN 3
 
-        // Desenhamos o modelo da esfera, que por enquanto representa o
-        // jogador, rolando sobre o terreno. A rotação em Z faz a esfera rolar
-        // para +x, e a rotação em Y alinha +x com a direção de movimento
-        // (rumo).
-        model = Matrix_Translate(player_position.x, player_position.y, player_position.z)
-              * Matrix_Rotate_Y(g_PlayerHeading)
-              * Matrix_Rotate_Z(-g_PlayerRollAngle)
+        // Desenhamos o modelo do jogador. As colunas da parte de rotação da
+        // matriz são as imagens dos eixos do modelo: +x (frente do modelo)
+        // vai para g_PlayerForward, +y (topo) vai para g_PlayerUp e +z
+        // (direita) vai para o produto vetorial dos dois. Veja a mudança de
+        // coordenadas nos slides do documento Aula_08_Sistemas_de_Coordenadas.pdf.
+        // O modelo tem raio 1, como a esfera de colisão de raio PLAYER_RADIUS.
+        glm::vec4 f = g_PlayerForward;
+        glm::vec4 u = g_PlayerUp;
+        glm::vec4 w = crossproduct(f, u);
+        model = Matrix(
+                    f.x , u.x , w.x , player_position.x ,
+                    f.y , u.y , w.y , player_position.y ,
+                    f.z , u.z , w.z , player_position.z ,
+                    0.0f, 0.0f, 0.0f, 1.0f
+                )
               * Matrix_Scale(PLAYER_RADIUS, PLAYER_RADIUS, PLAYER_RADIUS);
         glUniformMatrix4fv(g_model_uniform, 1 , GL_FALSE , glm::value_ptr(model));
-        glUniform1i(g_object_id_uniform, SPHERE);
-        DrawVirtualObject("the_sphere");
+        glUniform1i(g_object_id_uniform, RED);
+        DrawVirtualObject("red");
 
         // Desenhamos o modelo do coelho, parado sobre o terreno no início da pista
         model = Matrix_Translate(1.0f, TerrainHeight(1.0f, -3.0f) + 1.0f, -3.0f)
@@ -632,9 +647,9 @@ void ResetGame()
     g_PlayerSpeed     = PLAYER_MIN_SPEED;
     g_PlayerVH        = 0.0f;
     g_PlayerVY        = 0.0f;
-    g_PlayerRollAngle = 0.0f;
     g_PlayerOnGround  = true;
     PlacePlayerOnGround();
+    PlayerTargetOrientation(g_PlayerForward, g_PlayerUp);
 
     g_CameraTheta = g_PlayerHeading - 3.141592f/2;
 }
@@ -745,9 +760,7 @@ void UpdatePlayerOnGround(float delta_t, bool diving)
     }
 
     // Ainda no chão: o ponto de contato avança pela projeção horizontal da
-    // velocidade, e o centro da esfera é reposicionado sobre ele. A esfera
-    // rola sem deslizar: o ângulo de rotação é a distância percorrida sobre
-    // a superfície dividida pelo raio.
+    // velocidade, e o centro da esfera é reposicionado sobre ele.
     float next_contact_z = g_PlayerContactZ + vh * dir_z * delta_t;
 
     // Se o ponto de contato sair da faixa, não há mais chão sob o jogador:
@@ -762,8 +775,65 @@ void UpdatePlayerOnGround(float delta_t, bool diving)
 
     g_PlayerContactX += vh * dir_x * delta_t;
     g_PlayerContactZ  = next_contact_z;
-    g_PlayerRollAngle += g_PlayerSpeed * delta_t / PLAYER_RADIUS;
     PlacePlayerOnGround();
+}
+
+// Computa a orientação desejada para o modelo do jogador, como dois vetores
+// unitários e ortogonais entre si: para onde sua frente e seu topo devem
+// apontar.
+void PlayerTargetOrientation(glm::vec4& forward, glm::vec4& up)
+{
+    float dir_x =  cosf(g_PlayerHeading);
+    float dir_z = -sinf(g_PlayerHeading);
+
+    if (g_PlayerOnGround)
+    {
+        // No chão, o modelo fica alinhado ao terreno: a frente é a tangente
+        // na direção do rumo, t = (d.x, slope, d.z)/len, e o topo é a normal
+        // n = (-dh/dx, 1, -dh/dz)/len_n. Os dois são ortogonais, pois
+        // slope = dh/dx*d.x + dh/dz*d.z.
+        float dhdx, dhdz;
+        TerrainGradient(g_PlayerContactX, g_PlayerContactZ, &dhdx, &dhdz);
+        float slope = dhdx*dir_x + dhdz*dir_z;
+
+        forward = glm::vec4(dir_x, slope, dir_z, 0.0f);
+        up      = glm::vec4(-dhdx, 1.0f, -dhdz, 0.0f);
+        forward = forward / norm(forward);
+        up      = up / norm(up);
+    }
+    else
+    {
+        // No ar, a frente acompanha a direção do voo, e o topo é o vetor
+        // ortogonal a ela mais próximo do eixo y global. A direção do voo
+        // nunca é vertical, pois a velocidade horizontal nunca fica abaixo do
+        // limite inferior.
+        forward = glm::vec4(g_PlayerVH*dir_x, g_PlayerVY, g_PlayerVH*dir_z, 0.0f);
+        forward = forward / norm(forward);
+
+        glm::vec4 right = crossproduct(forward, glm::vec4(0.0f,1.0f,0.0f,0.0f));
+        up = crossproduct(right / norm(right), forward);
+    }
+}
+
+// Gira o modelo do jogador em direção à orientação desejada. A aproximação é
+// exponencial, para que o modelo não salte ao decolar, ao pousar e ao mudar de
+// rumo, quando a orientação desejada muda bruscamente. Após a interpolação os
+// vetores não são mais unitários nem ortogonais, então são corrigidos
+// (ortonormalização de Gram-Schmidt).
+void UpdatePlayerOrientation(float delta_t)
+{
+    glm::vec4 target_forward, target_up;
+    PlayerTargetOrientation(target_forward, target_up);
+
+    float amount = std::min(1.0f, PLAYER_ORIENTATION_RATE * delta_t);
+    glm::vec4 forward = g_PlayerForward + (target_forward - g_PlayerForward) * amount;
+    glm::vec4 up      = g_PlayerUp      + (target_up      - g_PlayerUp)      * amount;
+
+    forward = forward / norm(forward);
+    up      = up - forward * dotproduct(up, forward);
+
+    g_PlayerForward = forward;
+    g_PlayerUp      = up / norm(up);
 }
 
 // Posiciona o centro da esfera do jogador sobre o ponto de contato

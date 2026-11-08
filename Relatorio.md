@@ -1,3 +1,5 @@
+
+
 ### Geração de terreno: 
 Nosso terreno é gerado com superfícies de bézier bicúbicas. 
 Em vez de 4 pontos de controles, temos 16, dos quais 4 são nós.
