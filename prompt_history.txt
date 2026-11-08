@@ -3965,3 +3965,167 @@ No exemplo, com VH = 10:
 Na rampa, mesmo sem nenhuma queda (VY = 0), a bola perderia um pouco: correr na horizontal e bater numa rampa inclinada não fica totalmente alinhado com ela.
 
 Outro detalhe: o resultado `v_along` não é uma velocidade horizontal. É a velocidade **ao longo da rampa**, depois do pouso. A parte horizontal dela, já no chão, seria `v_along / len` de novo.
+
+===== USUÁRIO [2026-11-04 14:03:26] =====
+<ide_opened_file>The user opened the file /home/rafastephanou/Projects/ProjetoCG/TrabalhoCG/Relatorio.md in the IDE. This may or may not be related to the current task.</ide_opened_file>
+Qual tipo de arquivo escolho pro nosso modelo de personagem
+
+----- CLAUDE [2026-11-04 14:03:47] -----
+Baixe o **GLB**, mas nenhum desses formatos serve direto: nosso carregador é o `tinyobjloader`, que só lê **`.obj`**. Depois de baixar, você vai precisar converter para `.obj`, e o caminho mais simples é pelo Blender, que é gratuito.
+
+O GLB é o melhor ponto de partida porque vem em um arquivo só, já com a textura embutida (128 px, no print).
+
+## Como converter no Blender
+
+1. Apague o cubo inicial da cena.
+2. Importe o arquivo em **File > Import > glTF 2.0 (.glb/.gltf)**.
+3. Exporte em **File > Export > Wavefront (.obj)** com estas opções:
+   - **UV Coordinates** e **Normals** ligados, porque o shader usa os dois;
+   - **Triangulated Mesh** ligado;
+   - **Up Axis: Y**, que é o nosso eixo para cima.
+4. Salve a textura: no editor **Image Editor** (aba UV Editing), selecione a imagem e use **Image > Save As** para gerar um `.png`, já que o `.obj` não embute imagens.
+
+Coloque o `.obj` em `data/` e a textura junto com as outras do projeto.
+
+## O que vai precisar mudar no código
+
+Quando o modelo estiver pronto, eu faço estas alterações:
+- carregar o novo `.obj` e a textura no `main()`;
+- usar as coordenadas de textura do próprio arquivo no shader, em vez da projeção esférica;
+- ajustar a escala para o raio de 0,5 da colisão e girar o modelo para olhar para +x;
+- trocar a rolagem da esfera, porque um pássaro rolando no chão ficaria estranho. Ele pode só se alinhar ao rumo e à rampa.
+
+## Licença
+
+- **Crédito:** a licença CC Attribution exige citar o autor. Use o botão **Copy Credits** e coloque o texto no relatório e no README.
+- **Direitos do personagem:** o Red é da Rovio, então a licença do Sketchfab cobre só o trabalho de quem publicou, não o personagem. Para um trabalho de aula o risco é baixo, mas confira se o professor aceita modelos prontos e evite publicar o jogo com ele.
+
+===== USUÁRIO [2026-11-04 14:04:05] =====
+Preciso baixar blender ou tu consegue converter daqui?
+
+----- CLAUDE [2026-11-04 14:04:17] -----
+Não precisa baixar o Blender, eu consigo converter daqui. O GLB é um formato simples de ler, então escrevo um script curto em Python que usa só o `numpy`, que você já tem instalado. Ele extrai a malha com posições, normais e coordenadas de textura, grava o `.obj` e salva a textura como imagem.
+
+O arquivo ainda não está na sua pasta `~/Downloads`. **Baixe a opção GLB** do print e me avise. Se salvar em outro lugar, me diga o caminho.
+
+Por ser só uma conversão, o script deve resolver. O Blender só faria falta se você quisesse editar o modelo, por exemplo mudar a pose ou remover alguma parte.
+
+===== USUÁRIO [2026-11-04 14:05:17] =====
+Adicionei o modelo em assets. pode converter
+
+----- CLAUDE [2026-11-04 14:07:05] -----
+Convertido. O `tinyobjloader` do projeto leu o modelo sem avisos nem erros: 1.872 vértices e 3.398 triângulos, com normais e coordenadas de textura. Ele ainda não aparece no jogo, porque o código continua desenhando a esfera.
+
+## Arquivos
+
+| Arquivo | Conteúdo |
+|---|---|
+| [data/red.obj](data/red.obj) | A malha, já ajustada para o jogo |
+| [data/red_texture.png](data/red_texture.png) | A textura, de 128×128 |
+| [data/FONTES.txt](data/FONTES.txt) | Adicionei o crédito exigido pela licença |
+
+O GLB original continua em `assets/`.
+
+## O que foi ajustado
+
+- **Direção:** o bico aponta para +x e o topo para +y, igual ao rumo 0° do jogo.
+- **Tamanho:** o corpo tem raio ~1, como `sphere.obj`. Com `Scale(PLAYER_RADIUS)`, a base do pássaro encosta no chão como a esfera.
+- **Colisão:** o bico, a cauda e as penas passam um pouco desse raio, indo até 1,33 no comprimento. A colisão continua sendo a da esfera, então essas pontas podem entrar levemente no terreno ao passar perto.
+- **Textura:** invertido o V, porque o GLB conta a partir do topo da imagem, e o nosso carregador de texturas usa a origem embaixo.
+- **Pose:** o modelo tinha esqueleto, mas nenhuma animação, então ficou fixo na pose de repouso, sem bater de asas.
+
+Conferi uma prévia renderizada de frente, de lado, de trás e de cima, com a textura aplicada e o descarte de faces traseiras ligado: a orientação e as cores estão certas, sem buracos.
+
+## Próximo passo
+
+Quer que eu coloque o Red no jogo? Isso inclui carregar o `.obj` e a textura, usar as coordenadas de textura do arquivo no shader e tirar a rolagem. Sugiro que ele fique alinhado ao rumo e à inclinação do terreno no chão, e que no ar acompanhe a direção do voo.
+
+===== USUÁRIO [2026-11-04 14:07:28] =====
+Coloque o red no lugar da bola. Remova a rolagem. ele deve ficar alinhado a inclinacao e acompanhar a direcao do voo
+
+----- CLAUDE [2026-11-04 14:09:37] -----
+O Red agora substitui a bola no jogo, sem rolagem, alinhado ao terreno no chão e à direção do voo no ar. O projeto compila, e rodei o jogo por alguns segundos: o modelo aparece com a textura certa, visto de costas. Não testei com o mouse, então o controle você ainda precisa conferir jogando.
+
+## O que mudou
+
+- **Modelo:** carrego `data/red.obj` e `data/red_texture.png`, e o `sphere.obj` não é mais carregado. O ramo da esfera no shader virou o do Red, que usa as coordenadas de textura do próprio arquivo.
+- **Rolagem:** removida, incluindo a variável `g_PlayerRollAngle`.
+- **No chão:** a frente do Red é a tangente ao terreno na direção do rumo, e o topo é a normal do terreno.
+- **No ar:** a frente acompanha a direção da velocidade, então ele aponta para cima ao subir e para baixo ao cair.
+- **Transições:** a orientação na tela se aproxima da desejada aos poucos (`PLAYER_ORIENTATION_RATE = 12`), para não dar tranco ao decolar, pousar ou virar. As funções novas são `PlayerTargetOrientation` e `UpdatePlayerOrientation`, em [main.cpp](src/main.cpp).
+
+A colisão continua sendo a esfera de raio 0,5, então a física não mudou.
+
+## Verificação
+
+Simulei 5 minutos com as funções reais do `main.cpp`, virando o rumo durante a corrida:
+
+| Medida | Sem dive | Dive na descida |
+|---|---|---|
+| Valores inválidos ou eixos fora do esquadro | 0 | 0 |
+| Diferença média para a orientação desejada, no chão | 1,6° | 2,2° |
+| Diferença média, no ar | 1,7° | 2,5° |
+| Maior diferença, no chão | 49° | 58° |
+| Quadros com o Red escondido pelo terreno | 7,5% | 4,7% |
+
+Os picos de 49° a 58° são compatíveis com a transição gradual, por exemplo logo após um pouso, mas não isolei em que momento acontecem.
+
+## Dois problemas visíveis
+
+1. **O Red some atrás dos morros.** Num dos prints ele não aparece, e a simulação confirma o motivo: em 5% a 7,5% dos quadros o terreno fica entre a câmera e ele. Isso acontece principalmente nas descidas íngremes, com a câmera ainda do outro lado do topo. A bola já tinha esse problema, mas as montanhas o pioraram.
+2. **As costas dele ficam escuras.** A câmera fica atrás, e a luz vem da frente, na direção (1, 1, 0). O topo fica iluminado, mas a parte de trás recebe quase só a luz ambiente, de 0,01.
+
+Quer que eu corrija os dois? Para o primeiro, eu subiria a câmera quando o terreno estiver no caminho. Para o segundo, aumentaria a luz ambiente só no Red.
+
+===== USUÁRIO [2026-11-04 14:20:02] =====
+<ide_opened_file>The user opened the file /home/rafastephanou/Projects/ProjetoCG/TrabalhoCG/README.md in the IDE. This may or may not be related to the current task.</ide_opened_file>
+Inclua as instrucoes de compilacao no inicio do relatorio
+
+----- CLAUDE [2026-11-04 14:20:38] -----
+Coloquei a seção **Compilação e execução** no início do [Relatorio.md](Relatorio.md), com as dependências e os comandos para Linux, as instruções para Windows e o link para o [COMPILACAO.md](COMPILACAO.md). Conferi que `make run` entra em `bin/Linux` antes de executar, e usei `make` durante todo o desenvolvimento. Não testei o comando `cmake --workflow`, nem uma instalação do zero, nem o Windows.
+
+- **`cmake` nas dependências:** incluí na lista do `apt-get`, porque nosso `Makefile` depende dele e a lista do `COMPILACAO.md` não o traz.
+- **Pasta de execução:** avisei que o programa precisa rodar a partir de `bin/Linux`, porque os arquivos são carregados por caminhos relativos.
+
+## Atenção: macOS
+
+Deixei o macOS de fora de propósito, porque hoje o `Makefile.macOS` não deve compilar. Ele não inclui `src/terrain.cpp`, que eu criei sem atualizar esse arquivo, nem `src/correcao.cpp`. Dá para adicionar os dois, mas não tenho como testar no macOS. Se alguém do grupo usa Mac, me avise que eu ajusto.
+
+## Correção de algo que eu disse
+
+Antes eu me recusei a reescrever um trecho do relatório dizendo que o SPEC proibia texto escrito por IA, mas exagerei. O aviso do SPEC vale para **"esta especificação"**, ou seja, o próprio SPEC.md. Não encontrei nele regra sobre o relatório, mas ela pode estar no enunciado do Moodle, que eu não consigo ver. Vale conferir lá, já que acabei de escrever esta seção no relatório. Se houver restrição, é só me avisar que eu removo.
+
+===== USUÁRIO [2026-11-04 14:26:55] =====
+<ide_opened_file>The user opened the file /home/rafastephanou/Projects/ProjetoCG/TrabalhoCG/Relatorio.md in the IDE. This may or may not be related to the current task.</ide_opened_file>
+qual modelo de iluimnacao estamos usando?
+
+----- CLAUDE [2026-11-04 14:27:12] -----
+Estamos usando o **modelo de Lambert** (difuso) com um pequeno termo ambiente, calculado **por fragmento**. O código fica em [shader_fragment.glsl:131-133](src/shader_fragment.glsl#L131-L133):
+
+```glsl
+float lambert = max(0, dot(n, l));
+color.rgb = Kd0 * (lambert + 0.01);
+```
+
+- **Termo difuso:** `n·l`, sem valores negativos. Quanto mais a superfície está virada para a luz, mais clara ela fica.
+- **Termo ambiente:** `0.01`, quase nada. Por isso as partes viradas para longe da luz ficam tão escuras, como as costas do Red.
+- **Sem especular:** não há brilho, ou seja, não usamos Phong nem Blinn-Phong como modelo de iluminação.
+- **Cor da superfície:** `Kd0` vem da textura de cada objeto.
+- **Luz:** uma só, direcional e fixa, na direção `(1, 1, 0)`. Não varia com a posição nem com o tempo.
+
+Quanto à interpolação, a iluminação é calculada a cada fragmento com a normal interpolada, que é o **Phong shading** (interpolação de Phong), sem relação com o modelo de iluminação de Phong.
+
+Depois da iluminação, o shader ainda aplica a neblina e a correção gamma.
+
+## Diferença em relação ao SPEC
+
+O SPEC promete mais do que temos ([SPEC.md:110](SPEC.md#L110)):
+
+| Item do SPEC | Situação |
+|---|---|
+| Lambert | feito |
+| Quantização para Toon Shading | **falta** |
+| Luz direcional de intensidade e cor variáveis | **falta**: a direção existe, mas intensidade e cor são fixas |
+| Shadow mapping com PCF | **falta** |
+
+Esses itens têm que entrar até a entrega, então vale incluí-los no planejamento. Quer que eu comece pelo Toon Shading? É o mais simples, e também resolveria as costas escuras do Red, porque a quantização define um nível mínimo de claridade.
