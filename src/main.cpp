@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 // Headers abaixo são específicos de C++
 #include <set>
@@ -165,6 +166,8 @@ void TextRendering_ShowEulerAngles(GLFWwindow* window);
 void TextRendering_ShowProjection(GLFWwindow* window);
 void TextRendering_ShowFramesPerSecond(GLFWwindow* window);
 void TextRendering_ShowPlayerSpeed(GLFWwindow* window);
+void TextRendering_ShowSunPosition(GLFWwindow* window);
+float SunTimeRate(); // Taxa com que o sol avança para oeste, que cresce com a distância percorrida
 
 // Funções callback para comunicação com o sistema operacional e interação do
 // usuário. Veja mais comentários nas definições das mesmas, abaixo.
@@ -268,6 +271,69 @@ bool  g_PlayerOnGround = true;
 #define PLAYER_MAX_STEP           0.2f  // Deslocamento máximo do jogador em um passo da simulação (veja UpdatePlayer())
 
 #define PLAYER_FALL_RESET_HEIGHT -10.0f // Altura abaixo da qual o jogador, caído da faixa, faz a simulação reiniciar
+
+// Estado do sol. Ele se move no plano vertical que contém o eixo x, e sua
+// posição é dada por um único ângulo: 0 é o horizonte leste (+x, para onde o
+// jogador avança), pi/2 é o pico (+y) e pi é o horizonte oeste (-x), onde o
+// sol se põe e o jogo acaba. Com o passar do tempo o sol avança para oeste,
+// e cada unidade que o jogador percorre em +x o traz de volta para leste.
+// Isto é, o tempo de dia que resta, pi - ângulo, diminui com o tempo e
+// aumenta com a distância percorrida. Veja UpdateSun().
+#define SUN_START_ANGLE    1.0471976f // Ângulo inicial (60 graus): começo da "manhã"
+#define SUN_ANGLE_PER_UNIT 0.015f     // Radianos que o sol volta para leste a cada unidade percorrida pelo jogador em +x
+
+// O sol avança para oeste cada vez mais rápido à medida que o jogador
+// percorre o terreno, para que o jogo fique gradualmente mais difícil. As
+// taxas são definidas pela "velocidade de equilíbrio": a velocidade em +x na
+// qual o jogador mantém o sol parado (taxa = velocidade * SUN_ANGLE_PER_UNIT).
+// A taxa cresce linearmente com a distância até um limite, para que sempre
+// exista uma velocidade alcançável que traga o sol de volta para leste.
+#define SUN_START_EQUILIBRIUM_SPEED 8.0f    // No início: o sol fica parado a 8 unidades/s em +x
+#define SUN_MAX_EQUILIBRIUM_SPEED   25.0f   // Limite: o sol nunca exige mais que 25 unidades/s em +x para ficar parado
+#define SUN_RAMP_DISTANCE           2000.0f // Distância em +x na qual a dificuldade chega ao limite
+#define SUN_START_TIME_RATE (SUN_START_EQUILIBRIUM_SPEED * SUN_ANGLE_PER_UNIT) // 0.12 radianos por segundo
+#define SUN_MAX_TIME_RATE   (SUN_MAX_EQUILIBRIUM_SPEED   * SUN_ANGLE_PER_UNIT) // 0.21 radianos por segundo
+#define SUN_MIN_ANGLE      0.15f      // O sol não volta a ficar abaixo do horizonte leste
+#define SUN_SET_ANGLE   3.141592f  // Ângulo do pôr do sol, que encerra o jogo
+#define SUN_TILT_Z      0.2f       // Inclinação do plano do sol para +z, para que o relevo não fique sem sombreamento quando o sol estiver no pico
+#define SUN_DISTANCE    120.0f     // Distância do sol desenhado até a câmera. Deve ser menor que a do far plane.
+#define SUN_DRAW_RADIUS 6.0f       // Raio do sol desenhado
+
+float g_SunAngle = SUN_START_ANGLE;
+float g_SunPreviousPlayerX = 0.0f; // Posição x do jogador no quadro anterior, para medir quanto ele avançou. Veja UpdateSun().
+float g_DistanceTraveled   = 0.0f; // Distância total percorrida em +x desde o início da partida. Controla a dificuldade.
+bool  g_GameOver = false;          // O sol se pôs ou o jogador caiu da faixa: a simulação fica parada até o jogador pressionar R. Veja UpdateSun() e UpdatePlayer().
+const char* g_GameOverMessage = ""; // Mensagem principal da tela de fim de jogo, que depende de como o jogo acabou
+bool  g_PlayerSleeping = false;    // O jogo acabou pelo pôr do sol: o jogador "dorme", e letras Z saem da sua cabeça. Veja DrawSleepingZs().
+float g_SleepStartTime = 0.0f;     // Instante (glfwGetTime()) em que o jogador começou a dormir
+
+// Letras Z que saem da cabeça do jogador quando ele dorme. Cada uma é um
+// billboard: um quadrado sempre virado para a câmera, com a letra desenhada
+// por uma textura procedural (veja "shader_fragment.glsl"). Elas nascem logo
+// acima da cabeça, sobem oscilando para os lados, crescem e desaparecem, e o
+// ciclo se repete. As letras são defasadas, para que sempre haja alguma subindo.
+#define ZZZ_COUNT       3     // Quantas letras existem ao mesmo tempo
+#define ZZZ_PERIOD      3.0f  // Duração do ciclo de cada letra, em segundos
+#define ZZZ_RISE        2.0f  // Quanto cada letra sobe ao longo do ciclo
+#define ZZZ_SWAY        0.3f  // Amplitude da oscilação lateral
+#define ZZZ_MIN_SIZE    0.15f // Meia largura da letra ao nascer ...
+#define ZZZ_MAX_SIZE    0.45f // ... e ao desaparecer
+#define ZZZ_HEAD_OFFSET 0.3f  // Altura do nascimento das letras acima do topo do jogador
+
+void DrawSleepingZs(glm::mat4 view, glm::vec4 player_position); // Desenha as letras Z acima do jogador
+
+GLint g_billboard_alpha_uniform;
+
+void TextRendering_ShowGameOver(GLFWwindow* window); // Texto de fim de jogo no centro da tela
+
+void UpdateSun(float delta_t);                     // Atualiza o ângulo do sol de acordo com a velocidade do jogador
+glm::vec4 SunDirection();                         // Vetor unitário que aponta para o sol
+void SunColors(glm::vec3* sky_srgb, glm::vec3* sun_color_linear, float* light_intensity); // Cores que dependem da altura do sol
+
+GLint g_light_direction_uniform;
+GLint g_sun_color_uniform;
+GLint g_light_intensity_uniform;
+GLint g_sky_color_uniform;
 
 unsigned int g_TerrainSeed = 0; // Semente do terreno atual. Veja ResetGame().
 
@@ -386,6 +452,10 @@ int main(int argc, char* argv[])
     ComputeNormals(&planemodel);
     BuildTrianglesAndAddToVirtualScene(&planemodel);
 
+    ObjModel spheremodel("../../data/sphere.obj"); // Usada para desenhar o sol
+    ComputeNormals(&spheremodel);
+    BuildTrianglesAndAddToVirtualScene(&spheremodel);
+
     if ( argc > 1 )
     {
         ObjModel model(argv[1]);
@@ -416,13 +486,36 @@ int main(int argc, char* argv[])
     {
         // Aqui executamos as operações de renderização
 
-        // Definimos a cor do "fundo" do framebuffer como branco.  Tal cor é
+        // Avançamos o jogador e o sol de acordo com o tempo decorrido desde o
+        // quadro anterior, de forma que a velocidade não dependa da taxa de
+        // quadros.
+        float current_time = (float)glfwGetTime();
+        float delta_t = current_time - previous_time;
+        previous_time = current_time;
+        // Após o pôr do sol (fim de jogo), a simulação fica congelada até o
+        // jogador pressionar R. A cena continua sendo desenhada, e a câmera
+        // continua respondendo ao mouse.
+        if (!g_GameOver)
+        {
+            UpdatePlayer(delta_t);
+            UpdatePlayerOrientation(delta_t);
+
+            // Se o jogador acabou de cair da faixa, o jogo já acabou neste
+            // quadro, e o sol não deve mais se mover (nem trocar a mensagem).
+            if (!g_GameOver)
+                UpdateSun(delta_t);
+        }
+
+        // As cores do céu e da luz dependem da altura do sol (veja SunColors()).
+        glm::vec3 sky_color, sun_color;
+        float light_intensity;
+        SunColors(&sky_color, &sun_color, &light_intensity);
+
+        // Definimos a cor do "fundo" do framebuffer como a cor do céu.  Tal cor é
         // definida como coeficientes RGBA: Red, Green, Blue, Alpha; isto é:
         // Vermelho, Verde, Azul, Alpha (valor de transparência).
         // Conversaremos sobre sistemas de cores nas aulas de Modelos de Iluminação.
-        //
-        //           R     G     B     A
-        glClearColor(0.9f, 0.9f, 1.0f, 1.0f);
+        glClearColor(sky_color.r, sky_color.g, sky_color.b, 1.0f);
 
         // "Pintamos" todos os pixels do framebuffer com a cor definida acima,
         // e também resetamos todos os pixels do Z-buffer (depth buffer).
@@ -431,14 +524,6 @@ int main(int argc, char* argv[])
         // Pedimos para a GPU utilizar o programa de GPU criado acima (contendo
         // os shaders de vértice e fragmentos).
         glUseProgram(g_GpuProgramID);
-
-        // Avançamos o jogador de acordo com o tempo decorrido desde o quadro
-        // anterior, de forma que a velocidade não dependa da taxa de quadros.
-        float current_time = (float)glfwGetTime();
-        float delta_t = current_time - previous_time;
-        previous_time = current_time;
-        UpdatePlayer(delta_t);
-        UpdatePlayerOrientation(delta_t);
 
         // Atualizamos os chunks do terreno ao redor da posição do jogador.
         Terrain_Update(g_PlayerX);
@@ -529,6 +614,37 @@ int main(int argc, char* argv[])
         #define BUNNY   1
         #define PLANE   2
         #define TERRAIN 3
+        #define SUN     4
+        #define ZZZ     5
+
+        // Enviamos para a GPU a direção da luz do sol e as cores que
+        // dependem da sua altura. Veja "shader_fragment.glsl".
+        glm::vec4 sun_direction = SunDirection();
+        glUniform4f(g_light_direction_uniform, sun_direction.x, sun_direction.y, sun_direction.z, 0.0f);
+        glUniform3f(g_sun_color_uniform, sun_color.r, sun_color.g, sun_color.b);
+        glUniform1f(g_light_intensity_uniform, light_intensity);
+        glUniform3f(g_sky_color_uniform, sky_color.r, sky_color.g, sky_color.b);
+
+        // Desenhamos o sol. Como o jogador avança indefinidamente em +x, um
+        // sol parado no mundo seria alcançado e ultrapassado. Por isso ele é
+        // posicionado em relação à câmera, a uma distância fixa na direção da
+        // luz, como se estivesse infinitamente longe: ele não muda de tamanho
+        // nem de posição na tela quando a câmera se desloca, só quando gira.
+        // Ele é desenhado antes de todos os outros objetos e sem escrever no
+        // Z-buffer, para que fique sempre atrás deles (o terreno ao longe o
+        // encobre, como um morro no horizonte). Na projeção ortográfica não
+        // há sensação de distância, então ele não é desenhado.
+        if (g_UsePerspectiveProjection)
+        {
+            glm::vec4 sun_position = camera_position_c + SUN_DISTANCE * sun_direction;
+            model = Matrix_Translate(sun_position.x, sun_position.y, sun_position.z)
+                  * Matrix_Scale(SUN_DRAW_RADIUS, SUN_DRAW_RADIUS, SUN_DRAW_RADIUS);
+            glUniformMatrix4fv(g_model_uniform, 1 , GL_FALSE , glm::value_ptr(model));
+            glUniform1i(g_object_id_uniform, SUN);
+            glDepthMask(GL_FALSE);
+            DrawVirtualObject("the_sphere");
+            glDepthMask(GL_TRUE);
+        }
 
         // Desenhamos o modelo do jogador. As colunas da parte de rotação da
         // matriz são as imagens dos eixos do modelo: +x (frente do modelo)
@@ -564,6 +680,11 @@ int main(int argc, char* argv[])
         glUniform1i(g_object_id_uniform, TERRAIN);
         Terrain_Draw();
 
+        // Desenhamos as letras Z do jogador dormindo. Por serem
+        // transparentes, elas são desenhadas depois de todos os objetos opacos.
+        if (g_PlayerSleeping)
+            DrawSleepingZs(view, player_position);
+
         // Imprimimos na tela os ângulos de Euler que controlam a rotação do
         // terceiro cubo.
         TextRendering_ShowEulerAngles(window);
@@ -573,6 +694,13 @@ int main(int argc, char* argv[])
 
         // Imprimimos na tela a velocidade atual do jogador.
         TextRendering_ShowPlayerSpeed(window);
+
+        // Imprimimos no centro inferior da tela a posição do sol.
+        TextRendering_ShowSunPosition(window);
+
+        // Na tela de fim de jogo, imprimimos a mensagem no centro da tela.
+        if (g_GameOver)
+            TextRendering_ShowGameOver(window);
 
         // Imprimimos na tela informação sobre o número de quadros renderizados
         // por segundo (frames per second).
@@ -629,9 +757,15 @@ void UpdatePlayer(float delta_t)
             UpdatePlayerInAir(step, diving);
     }
 
-    // O jogador caiu da faixa: reiniciamos a simulação com um terreno novo.
+    // O jogador caiu da faixa: o jogo acaba, com a mesma tela de fim de jogo
+    // do pôr do sol, mas com outra mensagem. A simulação congela até o
+    // jogador pressionar R, que reinicia com um terreno novo.
     if (g_PlayerY < PLAYER_FALL_RESET_HEIGHT)
-        ResetGame();
+    {
+        g_GameOver = true;
+        g_GameOverMessage = "Tomou banho";
+        g_PlayerSleeping  = false;
+    }
 }
 
 // Reinicia a simulação: gera um terreno novo, com a próxima semente, e
@@ -652,6 +786,177 @@ void ResetGame()
     PlayerTargetOrientation(g_PlayerForward, g_PlayerUp);
 
     g_CameraTheta = g_PlayerHeading - 3.141592f/2;
+
+    g_SunAngle = SUN_START_ANGLE;
+    g_SunPreviousPlayerX = g_PlayerX; // O jogador voltou ao início: isso não conta como recuo
+    g_DistanceTraveled   = 0.0f;      // A dificuldade também volta ao início
+    g_GameOver           = false;
+    g_PlayerSleeping     = false;
+}
+
+// Taxa com que o sol avança para oeste, em radianos por segundo. Cresce
+// linearmente com a distância percorrida, de SUN_START_TIME_RATE até
+// SUN_MAX_TIME_RATE, e fica constante depois de SUN_RAMP_DISTANCE.
+float SunTimeRate()
+{
+    float progress = std::min(1.0f, g_DistanceTraveled / SUN_RAMP_DISTANCE);
+    return SUN_START_TIME_RATE + (SUN_MAX_TIME_RATE - SUN_START_TIME_RATE) * progress;
+}
+
+// Desenha as letras Z que saem da cabeça do jogador dormindo, como
+// billboards: quadrados sempre virados para a câmera.
+//
+// Usamos o modelo "the_plane": um quadrado de lado 2 no plano XZ, com a
+// normal (face da frente) em +y e a coordenada de textura V crescendo em -z.
+// A matriz de modelagem leva os eixos do modelo para os eixos da câmera:
+//   +x (largura)    -> u, a direita da câmera
+//   +y (normal)     -> w, o sentido de onde a câmera olha (de volta para ela)
+//   +z              -> -v, para baixo na tela (assim V cresce para cima)
+// Os vetores u, v e w são as três primeiras linhas da matriz view (veja
+// Matrix_Camera_View() em "matrices.h"). Como (u, w, -v) é uma base
+// ortonormal com a mesma orientação de (x, y, z), a face da frente continua
+// virada para a câmera, e o backface culling não a descarta.
+//
+// A animação de cada letra é definida por sua fase t, de 0 a 1, que avança
+// com o tempo real desde que o jogador dormiu (a simulação está congelada,
+// mas a animação continua, sempre baseada no tempo). Com t, a letra sobe,
+// oscila para os lados em uma senoide, cresce e muda de opacidade: aparece
+// suavemente no começo e desaparece suavemente no fim do ciclo.
+static float SmoothStep(float edge0, float edge1, float x); // Definida mais abaixo, junto com SunColors()
+
+void DrawSleepingZs(glm::mat4 view, glm::vec4 player_position)
+{
+    // Linhas da matriz view (glm guarda as matrizes por colunas: view[coluna][linha]).
+    glm::vec4 u = glm::vec4(view[0][0], view[1][0], view[2][0], 0.0f);
+    glm::vec4 v = glm::vec4(view[0][1], view[1][1], view[2][1], 0.0f);
+    glm::vec4 w = glm::vec4(view[0][2], view[1][2], view[2][2], 0.0f);
+
+    // As letras nascem acima do topo do jogador, no eixo y global (e não
+    // no "up" do jogador, que pode estar inclinado).
+    glm::vec4 head = player_position + glm::vec4(0.0f, PLAYER_RADIUS + ZZZ_HEAD_OFFSET, 0.0f, 0.0f);
+
+    float elapsed = (float)glfwGetTime() - g_SleepStartTime;
+
+    // Transparência: a cor final é misturada com a que já está no
+    // framebuffer, de acordo com o alpha do fragmento. As letras não
+    // escrevem no Z-buffer, para que a ordem em que são desenhadas entre si
+    // não importe; mas continuam sendo testadas contra ele, então um morro
+    // na frente as esconde.
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+    glUniform1i(g_object_id_uniform, ZZZ);
+
+    for (int i = 0; i < ZZZ_COUNT; ++i)
+    {
+        // Fase da letra i, defasada das outras por 1/ZZZ_COUNT do ciclo.
+        float t = fmodf(elapsed / ZZZ_PERIOD + (float)i / ZZZ_COUNT, 1.0f);
+
+        glm::vec4 position = head
+                           + glm::vec4(0.0f, 1.0f, 0.0f, 0.0f) * (t * ZZZ_RISE)
+                           + u * (ZZZ_SWAY * sinf(t * 2.0f * 3.141592f));
+        float s = ZZZ_MIN_SIZE + (ZZZ_MAX_SIZE - ZZZ_MIN_SIZE) * t;
+        float alpha = SmoothStep(0.0f, 0.15f, t) * (1.0f - SmoothStep(0.7f, 1.0f, t));
+
+        glm::mat4 model = Matrix(
+            u.x*s , w.x*s , -v.x*s , position.x ,
+            u.y*s , w.y*s , -v.y*s , position.y ,
+            u.z*s , w.z*s , -v.z*s , position.z ,
+            0.0f  , 0.0f  , 0.0f   , 1.0f
+        );
+        glUniformMatrix4fv(g_model_uniform, 1 , GL_FALSE , glm::value_ptr(model));
+        glUniform1f(g_billboard_alpha_uniform, alpha);
+        DrawVirtualObject("the_plane");
+    }
+
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+}
+
+// Atualiza o ângulo do sol. A cada quadro, o tempo decorrido o empurra para
+// oeste (o ângulo cresce) e a distância que o jogador avançou em +x o puxa de
+// volta para leste (o ângulo diminui):
+//
+//     ângulo += SunTimeRate() * delta_t - SUN_ANGLE_PER_UNIT * dx
+//
+// Os dois efeitos se equilibram quando o jogador avança em +x a
+// SunTimeRate() / SUN_ANGLE_PER_UNIT unidades por segundo: 8 no início,
+// crescendo com a distância percorrida até no máximo 14. Como conta só
+// o deslocamento em x, desviar para os lados (rumo diferente de zero) ou
+// subir e cair não ajuda: só avançar para leste adia o pôr do sol. O avanço
+// é medido pela posição, e não pela velocidade, para que a regra seja
+// exatamente "distância percorrida". Quando o sol se põe, o jogo reinicia.
+void UpdateSun(float delta_t)
+{
+    float dx = g_PlayerX - g_SunPreviousPlayerX;
+    g_SunPreviousPlayerX = g_PlayerX;
+    g_DistanceTraveled  += std::max(0.0f, dx);
+
+    g_SunAngle += SunTimeRate() * delta_t - SUN_ANGLE_PER_UNIT * dx;
+    g_SunAngle  = std::max(SUN_MIN_ANGLE, g_SunAngle);
+
+    // O sol se pôs: o jogo acaba. Ele fica parado exatamente no horizonte
+    // oeste, e a simulação congela até o jogador pressionar R (veja
+    // KeyCallback()).
+    if (g_SunAngle >= SUN_SET_ANGLE)
+    {
+        g_SunAngle = SUN_SET_ANGLE;
+        g_GameOver = true;
+        g_GameOverMessage = "A noite chegou...";
+        g_PlayerSleeping  = true;
+        g_SleepStartTime  = (float)glfwGetTime();
+    }
+}
+
+// Vetor unitário que aponta para o sol, a partir de qualquer ponto da cena (a
+// luz do sol é direcional, pois ele está muito longe). No plano XY ele é
+// (cos, sin) do ângulo do sol; a pequena componente z inclina esse plano.
+glm::vec4 SunDirection()
+{
+    glm::vec4 direction = glm::vec4(cosf(g_SunAngle), sinf(g_SunAngle), SUN_TILT_Z, 0.0f);
+    return direction / norm(direction);
+}
+
+// Interpolação linear entre duas cores: a quando t = 0, b quando t = 1.
+static glm::vec3 MixColors(glm::vec3 a, glm::vec3 b, float t)
+{
+    return a + (b - a) * t;
+}
+
+// Interpolação suave de Hermite, como a função smoothstep() da GLSL: 0
+// abaixo de edge0, 1 acima de edge1 e uma curva suave entre os dois.
+static float SmoothStep(float edge0, float edge1, float x)
+{
+    float t = std::max(0.0f, std::min(1.0f, (x - edge0) / (edge1 - edge0)));
+    return t * t * (3.0f - 2.0f * t);
+}
+
+// Cores que dependem da altura do sol, h = sin(ângulo): 1 no pico e 0 nos
+// horizontes.
+//  - sky_srgb: cor do céu, no espaço sRGB (como glClearColor() espera). Azul
+//    claro com o sol alto, alaranjado com o sol baixo e, depois do pico,
+//    escurecendo à medida que o sol se aproxima do horizonte oeste.
+//  - sun_color_linear: cor da luz do sol, no espaço linear (onde o shader
+//    calcula a iluminação). Branca com o sol alto e alaranjada com o sol baixo.
+//  - light_intensity: intensidade da luz, que diminui perto do horizonte.
+void SunColors(glm::vec3* sky_srgb, glm::vec3* sun_color_linear, float* light_intensity)
+{
+    float h = sinf(g_SunAngle);
+
+    glm::vec3 sky_noon    = glm::vec3(0.90f, 0.90f, 1.00f); // A cor de fundo original
+    glm::vec3 sky_horizon = glm::vec3(1.00f, 0.60f, 0.35f);
+    glm::vec3 sky_dusk    = glm::vec3(0.12f, 0.10f, 0.22f);
+
+    glm::vec3 sky = MixColors(sky_horizon, sky_noon, SmoothStep(0.0f, 0.6f, h));
+    if (g_SunAngle > 3.141592f/2)
+        sky = MixColors(sky, sky_dusk, 1.0f - SmoothStep(0.0f, 0.35f, h));
+    *sky_srgb = sky;
+
+    glm::vec3 sun_low  = glm::vec3(1.00f, 0.45f, 0.15f);
+    glm::vec3 sun_high = glm::vec3(1.00f, 1.00f, 1.00f);
+    *sun_color_linear = MixColors(sun_low, sun_high, SmoothStep(0.0f, 0.5f, h));
+
+    *light_intensity = SmoothStep(0.0f, 0.1f, h);
 }
 
 // O terreno existe apenas na faixa |z| <= TerrainHalfWidth().
@@ -1114,6 +1419,11 @@ void LoadShadersFromFiles()
     g_object_id_uniform  = glGetUniformLocation(g_GpuProgramID, "object_id"); // Variável "object_id" em shader_fragment.glsl
     g_bbox_min_uniform   = glGetUniformLocation(g_GpuProgramID, "bbox_min");
     g_bbox_max_uniform   = glGetUniformLocation(g_GpuProgramID, "bbox_max");
+    g_light_direction_uniform = glGetUniformLocation(g_GpuProgramID, "light_direction"); // Variáveis do sol em shader_fragment.glsl
+    g_sun_color_uniform       = glGetUniformLocation(g_GpuProgramID, "sun_color");
+    g_light_intensity_uniform = glGetUniformLocation(g_GpuProgramID, "light_intensity");
+    g_sky_color_uniform       = glGetUniformLocation(g_GpuProgramID, "sky_color_srgb");
+    g_billboard_alpha_uniform = glGetUniformLocation(g_GpuProgramID, "billboard_alpha"); // Opacidade das letras Z
 
     // Variáveis em "shader_fragment.glsl" para acesso das imagens de textura
     glUseProgram(g_GpuProgramID);
@@ -1783,12 +2093,21 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
         g_ShowInfoText = !g_ShowInfoText;
     }
 
-    // Se o usuário apertar a tecla R, recarregamos os shaders dos arquivos "shader_fragment.glsl" e "shader_vertex.glsl".
+    // Se o usuário apertar a tecla R na tela de fim de jogo, reiniciamos o
+    // jogo. Durante o jogo, recarregamos os shaders dos arquivos
+    // "shader_fragment.glsl" e "shader_vertex.glsl".
     if (key == GLFW_KEY_R && action == GLFW_PRESS)
     {
-        LoadShadersFromFiles();
-        fprintf(stdout,"Shaders recarregados!\n");
-        fflush(stdout);
+        if (g_GameOver)
+        {
+            ResetGame();
+        }
+        else
+        {
+            LoadShadersFromFiles();
+            fprintf(stdout,"Shaders recarregados!\n");
+            fflush(stdout);
+        }
     }
 }
 
@@ -1931,6 +2250,80 @@ void TextRendering_ShowPlayerSpeed(GLFWwindow* window)
 
     snprintf(buffer, 80, "Y = %.2f  Height = %.2f", g_PlayerY, std::max(height_above_ground, 0.0f));
     TextRendering_PrintString(window, buffer, -1.0f, 1.0f-2*lineheight, 1.0f);
+
+    // Dados do sol, para auxiliar nos testes: a velocidade de equilíbrio
+    // (velocidade em +x que mantém o sol parado, veja UpdateSun()), a
+    // velocidade atual do jogador em +x, para comparar com ela, e a
+    // distância percorrida, que controla a dificuldade.
+    float equilibrium_speed = SunTimeRate() / SUN_ANGLE_PER_UNIT;
+    float speed_x = horizontal_speed * cosf(g_PlayerHeading);
+
+    snprintf(buffer, 80, "Sun equilibrium = %.2f  Vx = %.2f  Distance = %.0f",
+             equilibrium_speed, speed_x, g_DistanceTraveled);
+    TextRendering_PrintString(window, buffer, -1.0f, 1.0f-3*lineheight, 1.0f);
+}
+
+// Escrevemos no centro inferior da tela a posição do sol, como uma barra que
+// vai do horizonte leste (esquerda) ao horizonte oeste (direita), com o sol
+// (*) na posição proporcional ao seu ângulo e o pico (+) no meio. Acima da
+// barra, a fração do dia que ainda resta antes do pôr do sol. Essa
+// informação faz parte do jogo, então é mostrada mesmo com o texto
+// informativo desligado (tecla H). Ela é necessária porque a câmera olha
+// para leste: depois do pico, o sol fica fora de vista, atrás do jogador.
+void TextRendering_ShowSunPosition(GLFWwindow* window)
+{
+    const int bar_length = 31; // Ímpar, para que o pico fique exatamente no meio
+
+    char bar[bar_length + 1];
+    for (int i = 0; i < bar_length; ++i)
+        bar[i] = '-';
+    bar[bar_length / 2] = '+';
+
+    float fraction = std::max(0.0f, std::min(1.0f, g_SunAngle / SUN_SET_ANGLE)); // 0 no leste, 1 no oeste
+    bar[(int)roundf(fraction * (bar_length - 1))] = '*';
+    bar[bar_length] = '\0';
+
+    char line_bar[64];
+    int  bar_chars = snprintf(line_bar, 64, "LESTE |%s| OESTE", bar);
+
+    char line_day[64];
+    int  day_chars = snprintf(line_day, 64, "Dia restante: %3.0f%%", 100.0f * (1.0f - fraction));
+
+    float lineheight = TextRendering_LineHeight(window);
+    float charwidth  = TextRendering_CharWidth(window);
+
+    // Para centralizar um texto de n caracteres, ele começa em x = -n*largura/2.
+    // A barra fica duas linhas acima do rodapé, para não se sobrepor ao
+    // texto informativo da última linha (veja TextRendering_ShowEulerAngles()).
+    float y_bar = -1.0f + 2*lineheight/10 + 2*lineheight;
+    TextRendering_PrintString(window, line_bar, -bar_chars*charwidth/2, y_bar, 1.0f);
+    TextRendering_PrintString(window, line_day, -day_chars*charwidth/2, y_bar + lineheight, 1.0f);
+}
+
+// Escrevemos no centro da tela a mensagem de fim de jogo, em letras grandes,
+// e logo abaixo, em letras menores, a instrução para reiniciar. O parâmetro
+// scale de TextRendering_PrintString() multiplica o tamanho das letras, então
+// a largura de um texto de n caracteres é n * largura_do_caractere * scale.
+// Para centralizá-lo, ele começa em x = -largura/2.
+void TextRendering_ShowGameOver(GLFWwindow* window)
+{
+    const char* title    = g_GameOverMessage; // "A noite chegou..." ou "Tomou banho"
+    const char* subtitle = "pressione R para reiniciar";
+    const float title_scale    = 3.0f;
+    const float subtitle_scale = 1.2f;
+
+    float lineheight = TextRendering_LineHeight(window);
+    float charwidth  = TextRendering_CharWidth(window);
+
+    float title_width    = strlen(title)    * charwidth * title_scale;
+    float subtitle_width = strlen(subtitle) * charwidth * subtitle_scale;
+
+    // O título fica na altura do centro da tela, e o subtítulo logo abaixo dele.
+    float title_y    = 0.0f;
+    float subtitle_y = title_y - subtitle_scale * lineheight * 1.5f;
+
+    TextRendering_PrintString(window, title,    -title_width/2,    title_y,    title_scale);
+    TextRendering_PrintString(window, subtitle, -subtitle_width/2, subtitle_y, subtitle_scale);
 }
 
 // Escrevemos na tela o número de quadros renderizados por segundo (frames per
