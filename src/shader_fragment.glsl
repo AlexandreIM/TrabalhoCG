@@ -37,6 +37,12 @@ uniform vec3  sun_color;       // Cor da luz do sol, no espaço linear
 uniform float light_intensity; // Intensidade da luz do sol: diminui perto do horizonte
 uniform vec3  sky_color_srgb;  // Cor do céu, no espaço sRGB (a mesma de glClearColor())
 
+// Sombras: o shadow map (profundidades da cena vista do sol) e a matriz que
+// leva um ponto em coordenadas globais para as coordenadas dele. Veja
+// ComputeLightSpaceMatrix() e DrawShadowMap() em "main.cpp".
+uniform sampler2D ShadowMap;
+uniform mat4      light_space_matrix;
+
 // Parâmetros da axis-aligned bounding box (AABB) do modelo
 uniform vec4 bbox_min;
 uniform vec4 bbox_max;
@@ -52,6 +58,56 @@ out vec4 color;
 // Constantes
 #define M_PI   3.14159265358979323846
 #define M_PI_2 1.57079632679489661923
+
+// Fração do ponto p (em coordenadas globais) que está na sombra: 0 se
+// totalmente iluminado pelo sol, 1 se totalmente na sombra.
+//
+// O ponto é levado para as coordenadas do shadow map pela mesma matriz usada
+// para desenhá-lo (projeção ortográfica, então w = 1 e não é preciso dividir
+// por w). As coordenadas NDC, em [-1,1], são convertidas para [0,1]: x e y
+// dão a posição na textura e z, a profundidade do ponto vista do sol. Se ela
+// for maior que a guardada no shadow map, outro objeto está mais perto do
+// sol, encobrindo o ponto.
+//
+// Percentage-Closer Filtering (PCF): em vez de um único teste, que
+// produziria uma borda de sombra serrilhada, com a forma dos pixels do
+// shadow map, fazemos o teste para os 5x5 pixels vizinhos e usamos a fração
+// dos que deram sombra. Assim a borda da sombra fica suave.
+//
+// O bias é uma pequena tolerância na comparação, para evitar que a
+// superfície faça sombra sobre si mesma ("shadow acne"). Ele é maior quando
+// a luz chega inclinada (n·l pequeno), pois aí a profundidade varia mais
+// dentro de um mesmo pixel do shadow map.
+float ShadowFactor(vec4 p, float n_dot_l)
+{
+    vec4 q = light_space_matrix * p;
+    vec3 c = q.xyz * 0.5 + 0.5;
+
+    // Além do plano far do sol: não há informação, consideramos iluminado.
+    if (c.z > 1.0)
+        return 0.0;
+
+    float bias = mix(0.0015, 0.0003, clamp(n_dot_l, 0.0, 1.0));
+
+    vec2 texel = 1.0 / vec2(textureSize(ShadowMap, 0));
+    float shadow = 0.0;
+    for (int i = -2; i <= 2; ++i)
+    {
+        for (int j = -2; j <= 2; ++j)
+        {
+            float stored_depth = texture(ShadowMap, c.xy + vec2(i, j) * texel).r;
+            shadow += (c.z - bias > stored_depth) ? 1.0 : 0.0;
+        }
+    }
+    shadow /= 25.0;
+
+    // Perto da borda da região coberta pelo shadow map, a sombra some
+    // gradualmente, em vez de ser cortada de uma vez.
+    vec2 from_center = abs(c.xy - 0.5) * 2.0; // 0 no centro, 1 na borda
+    shadow *= 1.0 - smoothstep(0.85, 1.0, max(from_center.x, from_center.y));
+
+    return shadow;
+}
 
 // Distância do ponto p ao segmento de reta de a até b: projetamos p na reta,
 // limitamos a projeção ao segmento e medimos a distância até esse ponto.
@@ -201,11 +257,49 @@ void main()
     }
     else
     {
-        // Equação de Iluminação: difusa (Lambert), com a cor e a intensidade
-        // da luz do sol, mais um pequeno termo ambiente.
-        float lambert = max(0,dot(n,l));
+        // A cor do céu é a mesma de glClearColor() em "main.cpp", convertida para
+        // o espaço linear, pois a correção gamma abaixo será aplicada a ela.
+        // Ela é usada como luz ambiente e na neblina, abaixo.
+        vec3 sky_color = pow(sky_color_srgb, vec3(2.2));
 
-        color.rgb = Kd0 * (sun_color * light_intensity * lambert + 0.01);
+        // Equação de Iluminação: Lambert quantizado (Toon Shading).
+        //
+        // Primeiro computamos a luz difusa do sol que chega ao ponto: o
+        // termo de Lambert, n·l, multiplicado pela fração do ponto que não
+        // está na sombra. A sombra entra antes da quantização, então uma
+        // região na sombra cai na mesma faixa escura que as encostas de
+        // costas para o sol.
+        float lambert = max(0,dot(n,l));
+        float shadow  = ShadowFactor(p, dot(n,l));
+        float diffuse = lambert * (1.0 - shadow);
+
+        // Quantização em 3 faixas, com limiares escolhidos à mão: em vez de
+        // escurecer gradualmente, a superfície tem só 3 tons, como em um
+        // desenho. Abaixo de TOON_THRESHOLD_LOW, a faixa escura; entre os
+        // dois limiares, a intermediária; acima de TOON_THRESHOLD_HIGH, a
+        // clara. Cada faixa tem um brilho fixo (TOON_BAND_*).
+        //
+        // Um degrau seco serrilharia a fronteira entre as faixas. Por isso a
+        // troca de uma faixa para a outra é feita com smoothstep() em uma
+        // largura de cerca de um pixel: fwidth(diffuse) dá quanto o valor de
+        // diffuse varia de um pixel para o vizinho.
+        const float TOON_THRESHOLD_LOW  = 0.2;
+        const float TOON_THRESHOLD_HIGH = 0.6;
+        const float TOON_BAND_DARK      = 0.25;
+        const float TOON_BAND_MID       = 0.55;
+        const float TOON_BAND_LIGHT     = 1.0;
+
+        float aa = fwidth(diffuse);
+        float to_mid   = smoothstep(TOON_THRESHOLD_LOW  - aa, TOON_THRESHOLD_LOW  + aa, diffuse);
+        float to_light = smoothstep(TOON_THRESHOLD_HIGH - aa, TOON_THRESHOLD_HIGH + aa, diffuse);
+        float toon = mix(mix(TOON_BAND_DARK, TOON_BAND_MID, to_mid), TOON_BAND_LIGHT, to_light);
+
+        // Luz ambiente: a luz do céu, que ilumina todos os pontos, mesmo na
+        // sombra. Usamos a própria cor do céu, então as sombras acompanham a
+        // hora do dia: azuladas ao meio-dia e arroxeadas ao entardecer.
+        vec3 ambient = sky_color * 0.3;
+
+        color.rgb = Kd0 * (sun_color * light_intensity * toon + ambient);
 
         // Neblina: misturamos a cor do fragmento com a cor do céu conforme a
         // distância até a câmera. Isso esconde o fim do terreno, já que apenas
@@ -215,9 +309,6 @@ void main()
         // escondido, mas o chão abaixo do jogador fica visível mesmo quando
         // ele está muito alto. Com a distância 3D, a altura da câmera por si
         // só colocava todo o terreno dentro da neblina.
-        // A cor do céu é a mesma de glClearColor() em "main.cpp", convertida para
-        // o espaço linear, pois a correção gamma abaixo será aplicada a ela.
-        vec3 sky_color = pow(sky_color_srgb, vec3(2.2));
         float fog = smoothstep(35.0, 80.0, length(camera_position.xz - p.xz));
         color.rgb = mix(color.rgb, sky_color, fog);
     }

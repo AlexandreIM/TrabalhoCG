@@ -27,11 +27,12 @@ const GLchar* const textvertexshader_source = ""
 const GLchar* const textfragmentshader_source = ""
 "#version 330\n"
 "uniform sampler2D tex;\n"
+"uniform vec3 text_color;\n" // Alterado do código base: a cor do texto, antes fixa em preto, agora é um uniform (veja TextRendering_SetColor())
 "in vec2 texCoords;\n"
 "out vec4 fragColor;\n"
 "void main()\n"
 "{\n"
-    "fragColor = vec4(0, 0, 0, texture(tex, texCoords).r);\n"
+    "fragColor = vec4(text_color, texture(tex, texCoords).r);\n"
 "}\n"
 "\0";
 
@@ -86,6 +87,18 @@ GLuint textVAO;
 GLuint textVBO;
 GLuint textprogram_id;
 GLuint texttexture_id;
+GLint  texttextcolor_uniform; // Variável "text_color" do shader de texto (adicionada ao código base)
+
+// Adicionada ao código base: define a cor (RGB, de 0 a 1) usada por todas as
+// chamadas seguintes de TextRendering_PrintString(). A cor padrão é preto,
+// definida em TextRendering_Init(); quem trocar a cor deve voltar para preto
+// depois, para não afetar o resto do texto da tela.
+void TextRendering_SetColor(float r, float g, float b)
+{
+    glUseProgram(textprogram_id);
+    glUniform3f(texttextcolor_uniform, r, g, b);
+    glUseProgram(0);
+}
 
 void TextRendering_Init()
 {
@@ -132,8 +145,11 @@ void TextRendering_Init()
     glEnableVertexAttribArray(0);
     glCheckError();
 
+    texttextcolor_uniform = glGetUniformLocation(textprogram_id, "text_color");
+
     glUseProgram(textprogram_id);
     glUniform1i(texttex_uniform, textureunit);
+    glUniform3f(texttextcolor_uniform, 0.0f, 0.0f, 0.0f); // Cor padrão: preto, como no código base
     glUseProgram(0);
     glCheckError();
 

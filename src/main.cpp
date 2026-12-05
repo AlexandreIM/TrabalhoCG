@@ -324,7 +324,35 @@ void DrawSleepingZs(glm::mat4 view, glm::vec4 player_position); // Desenha as le
 
 GLint g_billboard_alpha_uniform;
 
+// Sombras do sol, por shadow mapping. A cada quadro, a cena é desenhada uma
+// vez do ponto de vista do sol, com uma projeção ortográfica (a luz do sol é
+// direcional: seus raios são paralelos), guardando apenas a profundidade de
+// cada pixel em uma textura, o shadow map. Na passada normal, cada fragmento
+// é levado para as coordenadas do shadow map: se estiver mais longe do sol
+// que a profundidade guardada ali, algum objeto está entre ele e o sol, e o
+// fragmento está na sombra. Veja DrawShadowMap() e "shader_fragment.glsl".
+#define SHADOW_MAP_SIZE       2048    // Resolução do shadow map, em pixels (quadrado)
+#define SHADOW_HALF_SIZE      45.0f   // Meia largura da região coberta pelo shadow map, em unidades do mundo
+#define SHADOW_FORWARD_OFFSET 15.0f   // A região é centrada este tanto à frente do jogador (em +x), onde a câmera olha
+#define SHADOW_DEPTH_RANGE    100.0f  // Alcance da projeção do sol, para cada lado do centro, na direção da luz
+#define SHADOW_TEXTURE_UNIT   30      // Unidade de textura do shadow map (a 31 é usada pelo texto, as primeiras pelas imagens)
+
+GLuint g_ShadowFramebuffer   = 0; // Framebuffer da passada de sombras, que só tem a textura de profundidade
+GLuint g_ShadowDepthTexture  = 0; // O shadow map
+GLuint g_ShadowGpuProgramID  = 0; // Programa de GPU da passada de sombras
+GLint  g_shadow_model_uniform;       // Variável "model" em shader_shadow_vertex.glsl
+GLint  g_shadow_light_space_uniform; // Variável "light_space_matrix" em shader_shadow_vertex.glsl
+GLint  g_light_space_uniform;        // Variável "light_space_matrix" em shader_fragment.glsl
+
+void      ShadowMap_Init();
+glm::mat4 ComputeLightSpaceMatrix(glm::vec4 center, glm::vec4 sun_direction);
+void      DrawShadowMap(GLFWwindow* window, glm::mat4 light_space_matrix);
+glm::mat4 PlayerModelMatrix();
+glm::mat4 BunnyModelMatrix();
+
 void TextRendering_ShowGameOver(GLFWwindow* window); // Texto de fim de jogo no centro da tela
+void TextRendering_SetColor(float r, float g, float b); // Cor do texto, definida em "textrendering.cpp"
+void TextRendering_PrintStringWithShadow(GLFWwindow* window, const std::string &str, float x, float y, float scale); // Texto branco com sombra preta
 
 void UpdateSun(float delta_t);                     // Atualiza o ângulo do sol de acordo com a velocidade do jogador
 glm::vec4 SunDirection();                         // Vetor unitário que aponta para o sol
@@ -473,6 +501,9 @@ int main(int argc, char* argv[])
     // Inicializamos o código para renderização de texto.
     TextRendering_Init();
 
+    // Criamos o framebuffer e a textura do shadow map.
+    ShadowMap_Init();
+
     // Habilitamos o Z-buffer. Veja slides 104-116 do documento Aula_09_Projecoes.pdf.
     glEnable(GL_DEPTH_TEST);
 
@@ -604,6 +635,19 @@ int main(int argc, char* argv[])
 
         glm::mat4 model = Matrix_Identity(); // Transformação identidade de modelagem
 
+        // Primeira passada: desenhamos o shadow map, vendo a cena do sol. A
+        // região coberta é centrada um pouco à frente do jogador, para onde
+        // a câmera olha. Depois voltamos ao programa de GPU principal.
+        glm::vec4 sun_direction = SunDirection();
+        glm::vec4 shadow_center = player_position + glm::vec4(SHADOW_FORWARD_OFFSET, 0.0f, 0.0f, 0.0f);
+        glm::mat4 light_space_matrix = ComputeLightSpaceMatrix(shadow_center, sun_direction);
+        DrawShadowMap(window, light_space_matrix);
+        glUseProgram(g_GpuProgramID);
+
+        // Enviamos para a GPU a matriz do sol, usada para encontrar cada
+        // fragmento no shadow map. Veja "shader_fragment.glsl".
+        glUniformMatrix4fv(g_light_space_uniform, 1 , GL_FALSE , glm::value_ptr(light_space_matrix));
+
         // Enviamos as matrizes "view" e "projection" para a placa de vídeo
         // (GPU). Veja o arquivo "shader_vertex.glsl", onde estas são
         // efetivamente aplicadas em todos os pontos.
@@ -619,7 +663,6 @@ int main(int argc, char* argv[])
 
         // Enviamos para a GPU a direção da luz do sol e as cores que
         // dependem da sua altura. Veja "shader_fragment.glsl".
-        glm::vec4 sun_direction = SunDirection();
         glUniform4f(g_light_direction_uniform, sun_direction.x, sun_direction.y, sun_direction.z, 0.0f);
         glUniform3f(g_sun_color_uniform, sun_color.r, sun_color.g, sun_color.b);
         glUniform1f(g_light_intensity_uniform, light_intensity);
@@ -646,29 +689,14 @@ int main(int argc, char* argv[])
             glDepthMask(GL_TRUE);
         }
 
-        // Desenhamos o modelo do jogador. As colunas da parte de rotação da
-        // matriz são as imagens dos eixos do modelo: +x (frente do modelo)
-        // vai para g_PlayerForward, +y (topo) vai para g_PlayerUp e +z
-        // (direita) vai para o produto vetorial dos dois. Veja a mudança de
-        // coordenadas nos slides do documento Aula_08_Sistemas_de_Coordenadas.pdf.
-        // O modelo tem raio 1, como a esfera de colisão de raio PLAYER_RADIUS.
-        glm::vec4 f = g_PlayerForward;
-        glm::vec4 u = g_PlayerUp;
-        glm::vec4 w = crossproduct(f, u);
-        model = Matrix(
-                    f.x , u.x , w.x , player_position.x ,
-                    f.y , u.y , w.y , player_position.y ,
-                    f.z , u.z , w.z , player_position.z ,
-                    0.0f, 0.0f, 0.0f, 1.0f
-                )
-              * Matrix_Scale(PLAYER_RADIUS, PLAYER_RADIUS, PLAYER_RADIUS);
+        // Desenhamos o modelo do jogador (veja PlayerModelMatrix()).
+        model = PlayerModelMatrix();
         glUniformMatrix4fv(g_model_uniform, 1 , GL_FALSE , glm::value_ptr(model));
         glUniform1i(g_object_id_uniform, RED);
         DrawVirtualObject("red");
 
         // Desenhamos o modelo do coelho, parado sobre o terreno no início da pista
-        model = Matrix_Translate(1.0f, TerrainHeight(1.0f, -3.0f) + 1.0f, -3.0f)
-              * Matrix_Rotate_Y(g_AngleY + (float)glfwGetTime() * 0.1f);
+        model = BunnyModelMatrix();
         glUniformMatrix4fv(g_model_uniform, 1 , GL_FALSE , glm::value_ptr(model));
         glUniform1i(g_object_id_uniform, BUNNY);
         DrawVirtualObject("the_bunny");
@@ -801,6 +829,171 @@ float SunTimeRate()
 {
     float progress = std::min(1.0f, g_DistanceTraveled / SUN_RAMP_DISTANCE);
     return SUN_START_TIME_RATE + (SUN_MAX_TIME_RATE - SUN_START_TIME_RATE) * progress;
+}
+
+// Matriz de modelagem do jogador. As colunas da parte de rotação da matriz
+// são as imagens dos eixos do modelo: +x (frente do modelo) vai para
+// g_PlayerForward, +y (topo) vai para g_PlayerUp e +z (direita) vai para o
+// produto vetorial dos dois. Veja a mudança de coordenadas nos slides do
+// documento Aula_08_Sistemas_de_Coordenadas.pdf. O modelo tem raio 1, como a
+// esfera de colisão de raio PLAYER_RADIUS. Usada tanto na passada normal
+// quanto na passada de sombras, para que a sombra coincida com o objeto.
+glm::mat4 PlayerModelMatrix()
+{
+    glm::vec4 f = g_PlayerForward;
+    glm::vec4 u = g_PlayerUp;
+    glm::vec4 w = crossproduct(f, u);
+    return Matrix(
+               f.x , u.x , w.x , g_PlayerX ,
+               f.y , u.y , w.y , g_PlayerY ,
+               f.z , u.z , w.z , g_PlayerZ ,
+               0.0f, 0.0f, 0.0f, 1.0f
+           )
+         * Matrix_Scale(PLAYER_RADIUS, PLAYER_RADIUS, PLAYER_RADIUS);
+}
+
+// Matriz de modelagem do coelho, parado sobre o terreno no início da pista
+glm::mat4 BunnyModelMatrix()
+{
+    return Matrix_Translate(1.0f, TerrainHeight(1.0f, -3.0f) + 1.0f, -3.0f)
+         * Matrix_Rotate_Y(g_AngleY + (float)glfwGetTime() * 0.1f);
+}
+
+// Cria o shadow map: uma textura de profundidade e um framebuffer que a usa
+// como Z-buffer, sem nenhuma textura de cor. Desenhando nesse framebuffer, a
+// GPU grava em cada pixel da textura a profundidade do objeto mais próximo
+// do sol.
+void ShadowMap_Init()
+{
+    glGenTextures(1, &g_ShadowDepthTexture);
+    glActiveTexture(GL_TEXTURE0 + SHADOW_TEXTURE_UNIT);
+    glBindTexture(GL_TEXTURE_2D, g_ShadowDepthTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, 0,
+                 GL_DEPTH_COMPONENT, GL_FLOAT, NULL);
+
+    // Sem interpolação: cada amostra lê a profundidade de exatamente um
+    // pixel. A suavização da borda da sombra é feita no shader, pela média
+    // de várias amostras vizinhas (PCF).
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+
+    // Fora da região coberta pelo shadow map, a textura devolve a cor da
+    // borda: profundidade 1, a máxima. Assim nada fora dela fica na sombra.
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+    float border_color[] = { 1.0f, 1.0f, 1.0f, 1.0f };
+    glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, border_color);
+
+    glGenFramebuffers(1, &g_ShadowFramebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, g_ShadowFramebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, g_ShadowDepthTexture, 0);
+    glDrawBuffer(GL_NONE); // Não há textura de cor para desenhar
+    glReadBuffer(GL_NONE);
+
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+    {
+        fprintf(stderr, "ERROR: Framebuffer do shadow map incompleto.\n");
+        std::exit(EXIT_FAILURE);
+    }
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0); // Voltamos a desenhar na janela
+}
+
+// Computa a matriz que leva um ponto em coordenadas globais para as
+// coordenadas do shadow map: light_space_matrix = Projeção * View, como na
+// câmera normal, mas vista do sol.
+//  - View: uma câmera que olha na direção dos raios do sol (-sun_direction),
+//    com o vetor "up" no eixo y. Ela fica na origem; a posição da região é
+//    escolhida na projeção, abaixo. Como o sol nunca está exatamente no pico
+//    (veja SUN_TILT_Z), "up" e a direção de visão nunca são paralelos.
+//  - Projeção: ortográfica, porque os raios do sol são paralelos. A caixa de
+//    visão é um quadrado de lado 2*SHADOW_HALF_SIZE em volta de "center" e
+//    vai de SHADOW_DEPTH_RANGE antes até SHADOW_DEPTH_RANGE depois dele,
+//    na direção da luz.
+// O centro da caixa é arredondado para um múltiplo do tamanho de um pixel do
+// shadow map. Sem isso, como a caixa acompanha o jogador, as bordas das
+// sombras "tremeriam" a cada quadro, pois cada objeto cairia em uma posição
+// diferente dentro dos pixels do shadow map.
+glm::mat4 ComputeLightSpaceMatrix(glm::vec4 center, glm::vec4 sun_direction)
+{
+    glm::vec4 origin = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+    glm::vec4 up     = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
+    glm::mat4 view   = Matrix_Camera_View(origin, -sun_direction, up);
+
+    // Centro da região nas coordenadas da câmera do sol.
+    glm::vec4 c = view * center;
+
+    float texel = 2.0f * SHADOW_HALF_SIZE / SHADOW_MAP_SIZE;
+    float cx = floorf(c.x / texel) * texel;
+    float cy = floorf(c.y / texel) * texel;
+
+    // Como na câmera normal, os planos near e far estão no sentido negativo
+    // de z (à frente da câmera): o near fica mais perto do sol que o centro,
+    // e o far, mais longe.
+    glm::mat4 projection = Matrix_Orthographic(
+        cx - SHADOW_HALF_SIZE, cx + SHADOW_HALF_SIZE,
+        cy - SHADOW_HALF_SIZE, cy + SHADOW_HALF_SIZE,
+        c.z + SHADOW_DEPTH_RANGE, c.z - SHADOW_DEPTH_RANGE);
+
+    return projection * view;
+}
+
+// Desenha os triângulos de um objeto de g_VirtualScene, como
+// DrawVirtualObject(), mas sem enviar as variáveis bbox_min e bbox_max, que
+// só existem no programa de GPU principal (o da passada de sombras não as tem).
+void DrawVirtualObjectGeometry(const char* object_name)
+{
+    glBindVertexArray(g_VirtualScene[object_name].vertex_array_object_id);
+    glDrawElements(
+        g_VirtualScene[object_name].rendering_mode,
+        g_VirtualScene[object_name].num_indices,
+        GL_UNSIGNED_INT,
+        (void*)(g_VirtualScene[object_name].first_index * sizeof(GLuint))
+    );
+    glBindVertexArray(0);
+}
+
+// Primeira passada de cada quadro: desenha no shadow map os objetos que
+// projetam sombra (jogador, coelho e terreno, que também faz sombra sobre si
+// mesmo: um morro pode encobrir o vale atrás dele). O sol e as letras Z não
+// fazem sombra.
+//
+// Para evitar "shadow acne" (manchas de sombra em superfícies que deveriam
+// estar iluminadas, porque cada uma compara sua profundidade com a dela mesma
+// guardada com precisão limitada), as profundidades gravadas são empurradas
+// um pouco para longe do sol com glPolygonOffset(), mais nas superfícies
+// inclinadas em relação à luz. O shader ainda soma um pequeno bias.
+void DrawShadowMap(GLFWwindow* window, glm::mat4 light_space_matrix)
+{
+    glBindFramebuffer(GL_FRAMEBUFFER, g_ShadowFramebuffer);
+    glViewport(0, 0, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+    glClear(GL_DEPTH_BUFFER_BIT);
+
+    glUseProgram(g_ShadowGpuProgramID);
+    glUniformMatrix4fv(g_shadow_light_space_uniform, 1, GL_FALSE, glm::value_ptr(light_space_matrix));
+
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(2.0f, 4.0f);
+
+    glm::mat4 model = PlayerModelMatrix();
+    glUniformMatrix4fv(g_shadow_model_uniform, 1, GL_FALSE, glm::value_ptr(model));
+    DrawVirtualObjectGeometry("red");
+
+    model = BunnyModelMatrix();
+    glUniformMatrix4fv(g_shadow_model_uniform, 1, GL_FALSE, glm::value_ptr(model));
+    DrawVirtualObjectGeometry("the_bunny");
+
+    model = Matrix_Identity();
+    glUniformMatrix4fv(g_shadow_model_uniform, 1, GL_FALSE, glm::value_ptr(model));
+    Terrain_Draw();
+
+    glDisable(GL_POLYGON_OFFSET_FILL);
+
+    // Voltamos a desenhar na janela, com o viewport do tamanho dela.
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    int width, height;
+    glfwGetFramebufferSize(window, &width, &height);
+    glViewport(0, 0, width, height);
 }
 
 // Desenha as letras Z que saem da cabeça do jogador dormindo, como
@@ -1430,7 +1623,20 @@ void LoadShadersFromFiles()
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage0"), 0);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage1"), 1);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage2"), 2);
+    glUniform1i(glGetUniformLocation(g_GpuProgramID, "ShadowMap"), SHADOW_TEXTURE_UNIT);
     glUseProgram(0);
+    g_light_space_uniform = glGetUniformLocation(g_GpuProgramID, "light_space_matrix");
+
+    // Programa de GPU da passada de sombras, que só calcula profundidades.
+    GLuint shadow_vertex_shader_id   = LoadShader_Vertex("../../src/shader_shadow_vertex.glsl");
+    GLuint shadow_fragment_shader_id = LoadShader_Fragment("../../src/shader_shadow_fragment.glsl");
+
+    if ( g_ShadowGpuProgramID != 0 )
+        glDeleteProgram(g_ShadowGpuProgramID);
+
+    g_ShadowGpuProgramID = CreateGpuProgram(shadow_vertex_shader_id, shadow_fragment_shader_id);
+    g_shadow_model_uniform       = glGetUniformLocation(g_ShadowGpuProgramID, "model");
+    g_shadow_light_space_uniform = glGetUniformLocation(g_ShadowGpuProgramID, "light_space_matrix");
 }
 
 // Função que pega a matriz M e guarda a mesma no topo da pilha
@@ -2322,8 +2528,35 @@ void TextRendering_ShowGameOver(GLFWwindow* window)
     float title_y    = 0.0f;
     float subtitle_y = title_y - subtitle_scale * lineheight * 1.5f;
 
-    TextRendering_PrintString(window, title,    -title_width/2,    title_y,    title_scale);
-    TextRendering_PrintString(window, subtitle, -subtitle_width/2, subtitle_y, subtitle_scale);
+    // Em branco, para ser legível no céu escuro, e com sombra de contorno,
+    // para continuar legível sobre o terreno claro.
+    TextRendering_PrintStringWithShadow(window, title,    -title_width/2,    title_y,    title_scale);
+    TextRendering_PrintStringWithShadow(window, subtitle, -subtitle_width/2, subtitle_y, subtitle_scale);
+}
+
+// Escreve um texto em branco com uma "sombra" preta: o mesmo texto é
+// desenhado primeiro em preto, deslocado alguns pixels para a direita e para
+// baixo, e depois em branco por cima, na posição pedida. O contraste entre as
+// duas cores deixa o texto legível tanto sobre fundos claros quanto escuros.
+// O deslocamento cresce com o tamanho do texto. As coordenadas da tela vão
+// de -1 a 1, então um pixel mede 2/largura (ou 2/altura) da janela.
+void TextRendering_PrintStringWithShadow(GLFWwindow* window, const std::string &str, float x, float y, float scale)
+{
+    int width, height;
+    glfwGetWindowSize(window, &width, &height);
+
+    float shadow_pixels = std::max(1.0f, roundf(scale));
+    float dx =  shadow_pixels * 2.0f / width;
+    float dy = -shadow_pixels * 2.0f / height;
+
+    TextRendering_SetColor(0.0f, 0.0f, 0.0f);
+    TextRendering_PrintString(window, str, x + dx, y + dy, scale);
+
+    TextRendering_SetColor(1.0f, 1.0f, 1.0f);
+    TextRendering_PrintString(window, str, x, y, scale);
+
+    // Voltamos para a cor padrão, preto, usada pelo resto do texto da tela.
+    TextRendering_SetColor(0.0f, 0.0f, 0.0f);
 }
 
 // Escrevemos na tela o número de quadros renderizados por segundo (frames per
