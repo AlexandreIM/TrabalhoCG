@@ -2502,8 +2502,8 @@ void TextRendering_ShowSunPosition(GLFWwindow* window)
     // A barra fica duas linhas acima do rodapé, para não se sobrepor ao
     // texto informativo da última linha (veja TextRendering_ShowEulerAngles()).
     float y_bar = -1.0f + 2*lineheight/10 + 2*lineheight;
-    TextRendering_PrintString(window, line_bar, -bar_chars*charwidth/2, y_bar, 1.0f);
-    TextRendering_PrintString(window, line_day, -day_chars*charwidth/2, y_bar + lineheight, 1.0f);
+    TextRendering_PrintStringWithShadow(window, line_bar, -bar_chars*charwidth/2, y_bar, 1.0f);
+    TextRendering_PrintStringWithShadow(window, line_day, -day_chars*charwidth/2, y_bar + lineheight, 1.0f);
 }
 
 // Escrevemos no centro da tela a mensagem de fim de jogo, em letras grandes,
