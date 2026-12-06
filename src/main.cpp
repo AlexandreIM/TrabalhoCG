@@ -497,6 +497,18 @@ float g_BombTimeLeft  = 0.0f; // Tempo restante do efeito do Bomb (0 se inativo)
 void UpdatePowerUps(float delta_t);
 void DrawSpeedGlow();
 
+// Indicador da posição do sol no HUD, no estilo cartoon: um "arco do dia"
+// (o caminho do sol no céu, do horizonte leste, à direita, ao oeste, à
+// esquerda) com o sol desenhado sobre ele. É um quadrado desenhado direto
+// nas coordenadas da tela, como DrawSpeedGlow(), e todo o desenho é uma
+// textura procedural no fragment shader (veja HUD_SUN em "shader_fragment.glsl").
+#define HUD_SUN          14     // object_id do indicador em shader_fragment.glsl
+#define HUD_SUN_SIZE     200.0f // Lado do quadrado do indicador, em pixels
+#define HUD_SUN_MARGIN   24.0f  // Distância até a borda esquerda da tela, em pixels
+
+void DrawSunHUD(GLFWwindow* window);
+GLint g_hud_sun_angle_uniform; // Variável "hud_sun_angle" em shader_fragment.glsl
+
 // Partículas de terra: enquanto o jogador dá dash no chão (dive, com o botão
 // esquerdo do mouse, apoiado no terreno), torrões de terra são jogados para
 // trás e para cima a partir do ponto de contato. Cada partícula é um ponto
@@ -997,6 +1009,10 @@ int main(int argc, char* argv[])
         // por cima de toda a cena. Por último, pois troca as matrizes view e
         // projection pela identidade.
         DrawSpeedGlow();
+
+        // Desenhamos o indicador da posição do sol no canto superior
+        // esquerdo. Também usa matrizes view e projection identidade.
+        DrawSunHUD(window);
 
         // Imprimimos na tela os ângulos de Euler que controlam a rotação do
         // terceiro cubo.
@@ -1815,6 +1831,61 @@ void DrawSpeedGlow()
     glEnable(GL_DEPTH_TEST);
 }
 
+// Desenha o indicador da posição do sol (o "arco do dia") no canto superior
+// esquerdo da tela.
+//
+// Como em DrawSpeedGlow(), as matrizes view e projection são a identidade,
+// então a matriz de modelagem leva o quadrado "the_plane" (lado 2, no plano
+// XZ) direto para as coordenadas da tela, que vão de -1 a 1. Ela escala o
+// quadrado e o translada para o canto, e leva o eixo z do modelo para -y da
+// tela (assim a coordenada de textura V cresce para cima). O tamanho é dado
+// em pixels e convertido para a tela dividindo pela largura e pela altura da
+// janela, separadamente: assim o quadrado fica quadrado na tela, e o arco
+// não sai esticado quando a janela não é quadrada.
+//
+// O alto do quadrado fica na mesma altura do relógio e da distância (veja
+// TextRendering_ShowClock()), descendo com eles quando o texto informativo
+// está na tela.
+void DrawSunHUD(GLFWwindow* window)
+{
+    int width, height;
+    glfwGetWindowSize(window, &width, &height);
+
+    float half_w = HUD_SUN_SIZE / width;  // Meia largura na tela: (tamanho/2) * (2/largura)
+    float half_h = HUD_SUN_SIZE / height; // Meia altura na tela
+
+    float lineheight = TextRendering_LineHeight(window);
+    float top_margin = g_ShowInfoText ? 6.0f * lineheight : 0.03f;
+
+    float center_x = -1.0f + HUD_SUN_MARGIN * 2.0f / width + half_w;
+    float center_y =  1.0f - top_margin - half_h;
+
+    glm::mat4 identity = Matrix_Identity();
+    glm::mat4 model = Matrix(
+        half_w, 0.0f,  0.0f   , center_x,
+        0.0f  , 0.0f, -half_h , center_y,
+        0.0f  , 1.0f,  0.0f   , 0.0f,
+        0.0f  , 0.0f,  0.0f   , 1.0f
+    );
+
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    glUniformMatrix4fv(g_view_uniform,       1 , GL_FALSE , glm::value_ptr(identity));
+    glUniformMatrix4fv(g_projection_uniform, 1 , GL_FALSE , glm::value_ptr(identity));
+    glUniformMatrix4fv(g_model_uniform,      1 , GL_FALSE , glm::value_ptr(model));
+    glUniform1i(g_object_id_uniform, HUD_SUN);
+    glUniform1f(g_hud_sun_angle_uniform, g_SunAngle);
+    glUniform1f(g_time_uniform, (float)glfwGetTime());
+    DrawVirtualObject("the_plane");
+
+    glDisable(GL_BLEND);
+    glEnable(GL_CULL_FACE);
+    glEnable(GL_DEPTH_TEST);
+}
+
 // Número pseudoaleatório em [0,1], para as partículas (não precisa ser
 // determinístico como o dos porcos).
 static float ParticleRandom()
@@ -2623,6 +2694,7 @@ void LoadShadersFromFiles()
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage6"), 6);
     g_object_color_uniform = glGetUniformLocation(g_GpuProgramID, "object_color_srgb");
     g_time_uniform         = glGetUniformLocation(g_GpuProgramID, "time");
+    g_hud_sun_angle_uniform = glGetUniformLocation(g_GpuProgramID, "hud_sun_angle");
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "ShadowMap"), SHADOW_TEXTURE_UNIT);
     glUseProgram(0);
     g_light_space_uniform = glGetUniformLocation(g_GpuProgramID, "light_space_matrix");
