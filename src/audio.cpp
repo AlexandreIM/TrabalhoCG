@@ -6,6 +6,11 @@
 // "time-stretcher" (algoritmo WSOLA, abaixo), que muda a duração do áudio
 // mantendo a altura das notas.
 
+// No Windows, o miniaudio inclui <windows.h>, que define "min" e "max" como
+// macros. Elas quebram std::min() e std::max() (erro C2589 no MSVC).
+// NOMINMAX pede para <windows.h> não definir essas macros. Nas outras
+// plataformas não tem efeito.
+#define NOMINMAX
 #define MINIAUDIO_IMPLEMENTATION
 #define MA_NO_ENCODING   // só tocamos áudio, não gravamos arquivos
 #define MA_NO_GENERATION // não usamos geradores de onda/ruído
