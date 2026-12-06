@@ -10,6 +10,7 @@ set(SOURCES
   src/correcao.cpp
   src/textrendering.cpp
   src/terrain.cpp
+  src/audio.cpp
   src/tiny_obj_loader.cpp
   src/stb_image.cpp
   src/glad.c

@@ -62,7 +62,26 @@ static const int g_NumTerrainLayers = sizeof(g_TerrainLayers) / sizeof(g_Terrain
 // Número de vértices de cada chunk
 #define TERRAIN_VERTS_X (TERRAIN_QUADS_X + 1)
 #define TERRAIN_VERTS_Z (TERRAIN_QUADS_Z + 1)
-#define TERRAIN_NUM_VERTICES (TERRAIN_VERTS_X * TERRAIN_VERTS_Z)
+#define TERRAIN_GRID_VERTICES (TERRAIN_VERTS_X * TERRAIN_VERTS_Z)
+
+// Paredes de terra sob as duas bordas da faixa (z = -TERRAIN_WIDTH/2 e
+// z = +TERRAIN_WIDTH/2): superfícies verticais que descem da borda do
+// terreno até TERRAIN_WALL_BOTTOM, abaixo do nível do oceano (OCEAN_LEVEL em
+// "main.cpp"), para que a faixa pareça um bloco de terra saindo da água.
+// Cada parede tem, para cada coluna i da grade, um vértice no topo (na borda
+// do terreno) e um embaixo. Os vértices do topo têm a mesma posição dos da
+// borda da grade, mas não são compartilhados com eles, pois a normal é
+// outra: horizontal, apontando para fora da faixa.
+#define TERRAIN_WALL_BOTTOM   -14.0f
+#define TERRAIN_WALL_VERTICES (2 * 2 * TERRAIN_VERTS_X) // 2 paredes, 2 vértices por coluna
+#define TERRAIN_NUM_VERTICES  (TERRAIN_GRID_VERTICES + TERRAIN_WALL_VERTICES)
+
+// Índice do vértice da coluna i da parede "side" (0: z negativo, 1: z
+// positivo), no topo (bottom = 0) ou embaixo (bottom = 1).
+static GLuint WallVertexIndex(int side, int i, int bottom)
+{
+    return TERRAIN_GRID_VERTICES + side * 2 * TERRAIN_VERTS_X + 2 * i + bottom;
+}
 
 struct TerrainChunk
 {
@@ -295,6 +314,38 @@ static void FillChunk(TerrainChunk& chunk, int chunk_index)
         }
     }
 
+    // Vértices das paredes, na ordem de WallVertexIndex(). A textura é a
+    // mesma do terreno, projetada no plano XY da parede.
+    for (int side = 0; side < 2; ++side)
+    {
+        float z  = (side == 0 ? -1.0f : 1.0f) * TERRAIN_WIDTH / 2.0f;
+        float nz = (side == 0 ? -1.0f : 1.0f); // Normal para fora da faixa
+
+        for (int i = 0; i < TERRAIN_VERTS_X; ++i)
+        {
+            float x   = x_start + TERRAIN_CHUNK_LENGTH * i / TERRAIN_QUADS_X;
+            float top = TerrainHeight(x, z);
+
+            for (int bottom = 0; bottom < 2; ++bottom)
+            {
+                float y = bottom ? TERRAIN_WALL_BOTTOM : top;
+
+                model_coefficients.push_back( x );
+                model_coefficients.push_back( y );
+                model_coefficients.push_back( z );
+                model_coefficients.push_back( 1.0f );
+
+                normal_coefficients.push_back( 0.0f );
+                normal_coefficients.push_back( 0.0f );
+                normal_coefficients.push_back( nz );
+                normal_coefficients.push_back( 0.0f );
+
+                texture_coefficients.push_back( x * TERRAIN_TEXTURE_SCALE );
+                texture_coefficients.push_back( y * TERRAIN_TEXTURE_SCALE );
+            }
+        }
+    }
+
     glBindBuffer(GL_ARRAY_BUFFER, chunk.VBO_model_coefficients_id);
     glBufferSubData(GL_ARRAY_BUFFER, 0, model_coefficients.size() * sizeof(float), model_coefficients.data());
     glBindBuffer(GL_ARRAY_BUFFER, chunk.VBO_normal_coefficients_id);
@@ -341,6 +392,31 @@ void Terrain_Init()
 
             indices.push_back(a); indices.push_back(b); indices.push_back(c);
             indices.push_back(c); indices.push_back(b); indices.push_back(d);
+        }
+    }
+
+    // Paredes: um quad (dois triângulos) entre as colunas i e i+1 de cada
+    // parede. A ordem dos vértices é anti-horária quando a parede é vista
+    // de fora da faixa (o lado da normal). Na parede de z positivo, vista
+    // de +z, o eixo +x aponta para a direita; na de z negativo, vista de -z,
+    // ele aponta para a esquerda, então a ordem é invertida.
+    for (int side = 0; side < 2; ++side)
+    {
+        for (int i = 0; i < TERRAIN_QUADS_X; ++i)
+        {
+            GLuint top0 = WallVertexIndex(side, i,   0), bottom0 = WallVertexIndex(side, i,   1);
+            GLuint top1 = WallVertexIndex(side, i+1, 0), bottom1 = WallVertexIndex(side, i+1, 1);
+
+            if (side == 1)
+            {
+                indices.push_back(bottom0); indices.push_back(bottom1); indices.push_back(top1);
+                indices.push_back(bottom0); indices.push_back(top1);    indices.push_back(top0);
+            }
+            else
+            {
+                indices.push_back(bottom1); indices.push_back(bottom0); indices.push_back(top0);
+                indices.push_back(bottom1); indices.push_back(top0);    indices.push_back(top1);
+            }
         }
     }
     g_TerrainNumIndices = (GLsizei)indices.size();

@@ -25,10 +25,21 @@ uniform mat4 projection;
 #define TERRAIN 3
 #define SUN     4
 #define ZZZ     5
+#define PIG     6
+#define BALLOON 7
+#define BIG_PIG 8
+#define OCEAN   9
+#define CHUCK   10
+#define BOMB    11
+#define SPEED_GLOW 12
+#define DIRT    13
 uniform int object_id;
 
 // Opacidade de uma letra Z do jogador dormindo (veja DrawSleepingZs() em "main.cpp")
 uniform float billboard_alpha;
+
+// Tempo, em segundos, desde o início do programa: anima o pulso do amarelo do Chuck
+uniform float time;
 
 // Parâmetros do sol, computados em "main.cpp" a partir do seu ângulo (veja
 // SunDirection() e SunColors()).
@@ -51,6 +62,13 @@ uniform vec4 bbox_max;
 uniform sampler2D TextureImage0;
 uniform sampler2D TextureImage1;
 uniform sampler2D TextureImage2;
+uniform sampler2D TextureImage3;
+uniform sampler2D TextureImage4;
+uniform sampler2D TextureImage5;
+uniform sampler2D TextureImage6;
+
+// Cor dos objetos sem textura (como o balão dos porcos), no espaço sRGB
+uniform vec3 object_color_srgb;
 
 // O valor de saída ("out") de um Fragment Shader é a cor final do fragmento.
 out vec4 color;
@@ -160,6 +178,46 @@ void main()
         // Obtemos a refletância difusa a partir da leitura da imagem TextureImage2
         Kd0 = texture(TextureImage2, vec2(U,V)).rgb;
     }
+    else if ( object_id == PIG )
+    {
+        // Coordenadas de textura do porco, obtidas do arquivo OBJ.
+        U = texcoords.x;
+        V = texcoords.y;
+
+        Kd0 = texture(TextureImage3, vec2(U,V)).rgb;
+    }
+    else if ( object_id == BIG_PIG )
+    {
+        // Coordenadas de textura do porco grande, obtidas do arquivo OBJ
+        // (um atlas com as imagens do corpo e dos olhos).
+        U = texcoords.x;
+        V = texcoords.y;
+
+        Kd0 = texture(TextureImage4, vec2(U,V)).rgb;
+    }
+    else if ( object_id == CHUCK )
+    {
+        // Coordenadas de textura do Chuck, obtidas do arquivo OBJ.
+        U = texcoords.x;
+        V = texcoords.y;
+
+        Kd0 = texture(TextureImage5, vec2(U,V)).rgb;
+    }
+    else if ( object_id == BOMB )
+    {
+        // Coordenadas de textura do Bomb, obtidas do arquivo OBJ.
+        U = texcoords.x;
+        V = texcoords.y;
+
+        Kd0 = texture(TextureImage6, vec2(U,V)).rgb;
+    }
+    else if ( object_id == BALLOON )
+    {
+        // Objeto sem textura: a refletância difusa é uma cor única, dada no
+        // espaço sRGB e convertida para o espaço linear, pois a correção gamma
+        // será aplicada ao final.
+        Kd0 = pow(object_color_srgb, vec3(2.2));
+    }
     else if ( object_id == BUNNY )
     {
         // PREENCHA AQUI as coordenadas de textura do coelho, computadas com
@@ -204,6 +262,91 @@ void main()
         V = texcoords.y;
 
 		Kd0 = texture(TextureImage1, vec2(U,V)).rgb;
+
+        // Visual cartoon: em vez da cor da foto, o terreno é pintado com
+        // poucas cores chapadas, separadas por fronteiras nítidas, e o
+        // relevo fica por conta do toon shading (veja abaixo). A cor depende
+        // de três coisas:
+        //   1. Manchas de grama: dois tons de verde em manchas grandes, de
+        //      vários metros, dadas por uma soma de senoides de (x,z) em
+        //      direções diferentes; o sinal da soma escolhe o tom.
+        //   2. Inclinação: nas encostas íngremes (normal com y pequeno), a
+        //      grama dá lugar à terra.
+        //   3. Altura: os picos das montanhas são cobertos de neve. O limite
+        //      da neve ondula, para não ser uma linha reta de nível.
+        // Cada troca de cor é um degrau (smoothstep) com a largura de cerca
+        // de um pixel, dada por fwidth(), para não serrilhar.
+        //
+        // Da textura da foto só aproveitamos um pouco do brilho, numa
+        // escala maior, como uma granulação leve sobre as cores chapadas.
+        // Cores no espaço linear (os comentários dão o equivalente em sRGB).
+        vec3 grass_light = vec3(0.080, 0.28, 0.026); // sRGB ~ (0.32, 0.56, 0.19)
+        vec3 grass_dark  = vec3(0.048, 0.19, 0.017); // sRGB ~ (0.25, 0.47, 0.15)
+        vec3 dirt        = vec3(0.36, 0.19, 0.07);  // sRGB ~ (0.63, 0.48, 0.30)
+        vec3 snow        = vec3(0.85, 0.89, 0.95);  // sRGB ~ (0.93, 0.95, 0.98)
+
+        // 1. Manchas de grama
+        float patches = sin(0.11*p.x + 1.7*sin(0.05*p.z))
+                      + sin(0.09*p.z - 0.06*p.x + 2.0)
+                      + 0.6*sin(0.23*(p.x + p.z) + 1.3);
+        float aa_patch = fwidth(patches);
+        vec3 grass = mix(grass_dark, grass_light, smoothstep(-aa_patch, aa_patch, patches));
+
+        // 2. Terra nas encostas íngremes. A normal interpolada do vértice
+        //    (sem a perturbação de nenhum efeito) mede a inclinação: y = 1 no
+        //    plano, e menor quanto mais íngreme. Cerca de 10% do terreno tem
+        //    y < 0.78 (uns 39 graus).
+        float steepness = normalize(normal).y;
+        float aa_slope = fwidth(steepness);
+        vec3 ground = mix(dirt, grass, smoothstep(0.78 - aa_slope, 0.78 + aa_slope, steepness));
+
+        // 3. Neve nos picos: só cerca de 1% do terreno fica acima de 8.5.
+        float snow_line = 8.5 + 0.5*sin(0.4*p.x) * sin(0.3*p.z);
+        float aa_snow = fwidth(p.y);
+        ground = mix(ground, snow, smoothstep(snow_line - aa_snow, snow_line + aa_snow, p.y));
+
+        // 4. Granulação leve: o brilho da foto, numa escala 2.5 vezes maior,
+        //    dividido pelo seu brilho médio (~0.072), pesando só 15%.
+        float grain = dot(texture(TextureImage1, vec2(U,V) * 0.4).rgb, vec3(0.2126, 0.7152, 0.0722)) / 0.072;
+        vec3 cartoon = ground * mix(1.0, clamp(grain, 0.5, 1.6), 0.15);
+
+        // As paredes de terra sob as bordas da faixa (veja "terrain.cpp")
+        // são os únicos pontos do terreno com normal horizontal: a
+        // superfície y = h(x,z) sempre tem normal com y > 0. Elas não usam
+        // a cor da textura da grama, e sim uma textura procedural de terra
+        // marrom: camadas horizontais (estratos) de dois tons de marrom,
+        // com a fronteira entre elas ondulando ao longo de x. Da textura da
+        // grama só aproveitamos o brilho, para dar granulação à terra.
+        if (abs(normal.y) < 0.01)
+        {
+            // Tons de marrom, no espaço linear (sRGB ~ (0.55,0.36,0.20) e (0.42,0.26,0.14))
+            vec3 light_brown = vec3(0.26, 0.11, 0.035);
+            vec3 dark_brown  = vec3(0.15, 0.06, 0.018);
+
+            float wave   = 0.35 * sin(p.x * 0.45) + 0.2 * sin(p.x * 1.3 + 1.7);
+            float strata = 0.5 + 0.5 * sin((p.y + wave) * 2.2);
+            vec3 earth = mix(dark_brown, light_brown, smoothstep(0.3, 0.7, strata));
+
+            // Brilho da textura dividido pelo seu brilho médio (~0.072): em
+            // torno de 1, variando entre ~0.7 e ~1.6 nos grãos.
+            float grain = dot(Kd0, vec3(0.2126, 0.7152, 0.0722)) / 0.072;
+            earth *= 0.5 + 0.5 * clamp(grain, 0.4, 1.8);
+
+            // Escurece com a profundidade, perto da água
+            float depth = clamp((-2.0 - p.y) / 10.0, 0.0, 1.0);
+            Kd0 = earth * mix(1.0, 0.6, depth);
+        }
+        else
+            Kd0 = cartoon;
+    }
+    else if ( object_id == OCEAN )
+    {
+        // Oceano: um plano horizontal liso, com cor uniforme. A normal é a
+        // do próprio plano, (0,1,0).
+        n = vec4(0.0, 1.0, 0.0, 0.0);
+
+        // Azul do mar, no espaço linear
+        Kd0 = vec3(0.02, 0.16, 0.38);
     }
 
     // Opacidade do fragmento. Veja o comentário sobre transparência abaixo.
@@ -220,6 +363,38 @@ void main()
         vec3 sun_center = vec3(1.0, 0.97, 0.85);
         vec3 sun_border = mix(sun_color, sun_center, 0.3);
         color.rgb = mix(sun_border, sun_center, pow(max(0.0, dot(n, v)), 0.6));
+    }
+    else if ( object_id == SPEED_GLOW )
+    {
+        // Degradê amarelo nos cantos da tela durante o efeito do Chuck (veja
+        // DrawSpeedGlow() em "main.cpp"). O quadrado cobre a tela inteira, e
+        // a posição no modelo, (x,z) de -1 a 1, diz onde o fragmento está na
+        // tela. A distância ao centro da tela, length(x,z), vale 1 no meio
+        // das bordas e sqrt(2) ~ 1.41 nos cantos: o amarelo começa um pouco
+        // antes do meio das bordas e fica mais forte nos cantos. Uma
+        // pulsação leve dá a sensação de energia.
+        float glow = smoothstep(0.85, 1.41, length(position_model.xz));
+        float pulse = 0.85 + 0.15 * sin(time * 10.0);
+        color.rgb = pow(vec3(1.0, 0.85, 0.1), vec3(2.2));
+        alpha = glow * pulse * billboard_alpha * 0.85;
+    }
+    else if ( object_id == DIRT )
+    {
+        // Partícula de terra do dash no chão (veja DrawDirtParticles() em
+        // "main.cpp"): um billboard com um disco de cor sólida, de raio 0.45
+        // nas coordenadas de textura (U,V) do quadrado, com a borda suavizada
+        // por fwidth(). A cor é multiplicada pela luz do sol e do céu, de
+        // forma simplificada, para escurecer ao entardecer.
+        float d = length(texcoords - vec2(0.5));
+        float edge = fwidth(d);
+        float coverage = 1.0 - smoothstep(0.45 - edge, 0.45 + edge, d);
+        vec3 dirt_color = pow(object_color_srgb, vec3(2.2));
+
+        vec3 sky_color = pow(sky_color_srgb, vec3(2.2));
+        color.rgb = dirt_color * (sun_color * light_intensity * 0.8 + sky_color * 0.3);
+        alpha = coverage * billboard_alpha;
+        if (alpha < 0.01)
+            discard;
     }
     else if ( object_id == ZZZ )
     {
@@ -290,9 +465,23 @@ void main()
         const float TOON_BAND_LIGHT     = 1.0;
 
         float aa = fwidth(diffuse);
+        float band_dark = TOON_BAND_DARK;
+        float band_mid  = TOON_BAND_MID;
+
+        // No terreno, as sombras são mais suaves: as faixas escura e
+        // intermediária são mais claras (menos contraste com a iluminada) e
+        // a passagem entre as faixas é um degradê curto, em vez de um degrau
+        // de um pixel. Os objetos mantêm o contraste original.
+        if ( object_id == TERRAIN )
+        {
+            band_dark = 0.42;
+            band_mid  = 0.68;
+            aa = max(aa, 0.06);
+        }
+
         float to_mid   = smoothstep(TOON_THRESHOLD_LOW  - aa, TOON_THRESHOLD_LOW  + aa, diffuse);
         float to_light = smoothstep(TOON_THRESHOLD_HIGH - aa, TOON_THRESHOLD_HIGH + aa, diffuse);
-        float toon = mix(mix(TOON_BAND_DARK, TOON_BAND_MID, to_mid), TOON_BAND_LIGHT, to_light);
+        float toon = mix(mix(band_dark, band_mid, to_mid), TOON_BAND_LIGHT, to_light);
 
         // Luz ambiente: a luz do céu, que ilumina todos os pontos, mesmo na
         // sombra. Usamos a própria cor do céu, então as sombras acompanham a
@@ -300,6 +489,18 @@ void main()
         vec3 ambient = sky_color * 0.3;
 
         color.rgb = Kd0 * (sun_color * light_intensity * toon + ambient);
+
+        // O oceano tem também o brilho especular do sol (Blinn-Phong), em
+        // duas faixas, como o toon shading: o reflexo do sol aparece como uma
+        // mancha branca na água.
+        if ( object_id == OCEAN )
+        {
+            vec4 h = normalize(l + v);
+            float specular = pow(max(0.0, dot(n, h)), 300.0) * (1.0 - shadow);
+            float aa_s = fwidth(specular);
+            float glint = smoothstep(0.5 - aa_s, 0.5 + aa_s, specular);
+            color.rgb += sun_color * light_intensity * glint * 0.6;
+        }
 
         // Neblina: misturamos a cor do fragmento com a cor do céu conforme a
         // distância até a câmera. Isso esconde o fim do terreno, já que apenas

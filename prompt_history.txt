@@ -4159,3 +4159,1755 @@ Se o `git pull` abrir um editor pedindo a mensagem do merge, é só salvar e fec
 O `prompt_history.txt` tem alterações ainda não commitadas, mas isso não atrapalha, porque o commit do GitHub não mexe nele.
 
 Quer que eu faça o pull e o push por aqui?
+
+===== USUÁRIO [2026-12-06 08:23:27] =====
+<ide_opened_file>The user opened the file /home/rafastephanou/Projects/ProjetoCG/TrabalhoCG/Relatorio.md in the IDE. This may or may not be related to the current task.</ide_opened_file>
+O que  mudo u no projeto desde entao?
+
+----- CLAUDE [2026-12-06 08:24:06] -----
+Desde o merge de 07/11, o seu colega (AlexandreIM) fez **3 commits em 05/12**, e o seu repositório local já está igual ao GitHub. As mudanças foram em `src/main.cpp` (+698 linhas), `src/shader_fragment.glsl` (+202), `src/textrendering.cpp` e dois shaders novos para as sombras. Estou descrevendo a partir das diferenças no código e das mensagens dos commits; não rodei o jogo com essas mudanças.
+
+## 1. O sol como cronômetro do jogo (`e7f4e94`)
+
+- **Movimento do sol:** é representado por um ângulo que vai do leste (nascer) ao oeste (pôr). Com o tempo ele avança para oeste, e **cada unidade que o Red anda em +x faz o sol voltar** para o leste. É a ideia de fugir do pôr do sol, do SPEC.
+- **Dificuldade crescente:** a velocidade necessária para segurar o sol parado começa em **8 u/s** e sobe até **25 u/s** ao longo dos primeiros 2000 de distância (`SUN_START_EQUILIBRIUM_SPEED`, `SUN_MAX_EQUILIBRIUM_SPEED`).
+- **Luz e céu:** a direção, a cor e a intensidade da luz e a cor do céu e da neblina passam a depender da altura do sol: céu azulado ao meio-dia, alaranjado no horizonte e escuro no anoitecer.
+- **O sol desenhado:** é uma esfera emissiva presa à câmera. O `sphere.obj` voltou a ser carregado só para isso.
+- **Fim de jogo:** quando o sol se põe, aparece "A noite chegou..." e saem letras **Z** da cabeça do Red, desenhadas como billboards transparentes. Ao cair da faixa, aparece **"Tomou banho"**. A simulação congela e a tecla **R** reinicia. Antes, cair da faixa reiniciava sozinho.
+- **HUD:** uma barra com a posição do sol no centro inferior da tela, e a velocidade de equilíbrio e a distância no texto de ajuda (tecla H).
+- **Neblina:** passou a usar a distância horizontal, para o terreno não sumir quando o Red está alto.
+
+## 2. Iluminação do SPEC (`29a6c98`)
+
+- **Sombras com shadow mapping e PCF 5×5:** uma passada extra desenha a cena vista do sol, com shaders próprios (`shader_shadow_*.glsl`). O Red, o coelho e o terreno projetam sombra, e a borda é suavizada.
+- **Toon shading:** o Lambert, já com a sombra, é quantizado em 3 faixas de brilho (0,25, 0,55 e 1,0), com as transições suavizadas.
+- **Luz ambiente:** passou a ser a cor do céu × 0,3, no lugar do 0,01. Isso também resolve as **costas escuras do Red** que eu tinha apontado.
+- **Texto colorido:** a cor do texto virou configurável, e a tela de fim de jogo usa texto branco com sombra preta.
+
+## 3. Ajuste da barra do sol (`f6a62db`)
+
+A barra do sol ganhou sombra de contorno, para ficar legível tanto de dia quanto à noite.
+
+## Situação do SPEC
+
+Com isso, os itens de iluminação que faltavam estão implementados: toon shading, luz com cor e intensidade variáveis, e shadow mapping com PCF.
+
+## Pontos de atenção
+
+- **Câmera:** o problema do Red escondido atrás de morros nas descidas íngremes continua sem correção.
+- **Mensagem de commit estranha:** o seu commit `bf6c33f`, de 07/11, ficou com a mensagem ` ``````dddd `. Ele não pode ser renomeado sem reescrever o histórico, que já foi enviado ao GitHub. Não vale a pena mexer, só fica registrado.
+- **Tecla de recarregar shaders:** a mensagem "Shaders recarregados!" foi removida do código.
+
+===== USUÁRIO [2026-12-06 08:24:32] =====
+me de o comando pra testar
+
+----- CLAUDE [2026-12-06 08:24:35] -----
+Na raiz do projeto:
+
+```bash
+make run
+```
+
+Ele recompila o que mudou e abre o jogo já a partir de `bin/Linux`.
+
+Se der erro de compilação, por exemplo por causa dos arquivos de shader novos, limpe a pasta de build e tente de novo:
+
+```bash
+rm -rf build && make run
+```
+
+**Controles:**
+- mouse: dirige o Red;
+- botão direito + mouse: câmera livre;
+- botão esquerdo: dive;
+- **H**: liga e desliga o texto de ajuda;
+- **R**: reinicia depois do fim de jogo;
+- **ESC**: sai.
+
+===== USUÁRIO [2026-12-06 08:31:57] =====
+<ide_opened_file>The user opened the file /home/rafastephanou/Projects/ProjetoCG/TrabalhoCG/Relatorio.md in the IDE. This may or may not be related to the current task.</ide_opened_file>
+Precisamoas de assets em qualformato pra usar?
+
+----- CLAUDE [2026-12-06 08:32:13] -----
+São dois tipos de arquivo, cada um lido por uma biblioteca diferente.
+
+## Modelos 3D: `.obj` (Wavefront)
+
+São carregados pelo `tinyobjloader` (`ObjModel` em [main.cpp](src/main.cpp)), e só esse formato é aceito. Para funcionar bem:
+- **coordenadas de textura (`vt`)**, se o objeto for texturizado;
+- **normais (`vn`)** são recomendadas. Sem elas o código calcula, mas o resultado pode ficar facetado;
+- **triângulos ou polígonos simples:** o carregador triangula sozinho;
+- **um arquivo de textura separado:** o `.obj` não embute imagens, e o `.mtl`, se existir, é ignorado.
+
+Se o asset vier em **FBX, glTF/GLB ou USDZ**, precisa converter, como fizemos com o Red: pelo Blender ou pelo script que eu usei.
+
+## Texturas: `.png` ou `.jpg`
+
+São carregadas pelo `stb_image` (`LoadTextureImage`). Ele também lê BMP, TGA e outros, mas PNG e JPG são os mais seguros. Detalhes:
+- **a transparência é descartada:** a imagem é lida com 3 canais (RGB), então um PNG com fundo transparente aparece com o fundo colorido;
+- **as cores são tratadas como sRGB**, que é o normal para fotos e texturas de cor;
+- **qualquer tamanho funciona**, mas potências de 2 (512, 1024…) são o padrão para mipmaps;
+- a textura entra numa unidade (`TextureImage0`, `1`, `2`…) conforme a **ordem** das chamadas a `LoadTextureImage`, e o shader precisa ler a unidade certa.
+
+## Onde colocar
+
+Na pasta `data/`. O jogo carrega pelos caminhos `../../data/...`, relativos a `bin/Linux`. Lembre também de registrar a fonte de cada asset em [data/FONTES.txt](data/FONTES.txt).
+
+===== USUÁRIO [2026-12-06 08:33:42] =====
+DIferenca .obj glTF USDZ blend GLB
+
+----- CLAUDE [2026-12-06 08:33:53] -----
+São todos formatos de arquivo 3D, mas guardam coisas diferentes e servem para usos diferentes:
+
+| Formato | O que é | Guarda | Uso típico |
+|---|---|---|---|
+| **`.obj`** | Texto simples, dos anos 90 | Só geometria: vértices, normais, UVs e faces. Materiais vão num `.mtl` separado, e texturas em arquivos à parte | Trocar malhas simples entre programas; **o único que o nosso projeto lê** |
+| **glTF (`.gltf`)** | Formato moderno da Khronos, a mesma organização do OpenGL. Um JSON mais arquivos externos (`.bin` e imagens) | Geometria, materiais PBR, texturas, esqueleto, animações, hierarquia da cena | Jogos e web; é o "JPEG do 3D" |
+| **GLB (`.glb`)** | O mesmo glTF, empacotado num **único arquivo binário** | Tudo do glTF, inclusive as texturas, num arquivo só | Igual ao glTF, mais prático de distribuir (o Red veio assim) |
+| **USDZ (`.usdz`)** | Formato da Pixar/Apple, compactado | Cena completa, materiais e animações | Realidade aumentada no iPhone e no ecossistema Apple |
+| **`.blend`** | Arquivo de projeto do **Blender** | Tudo da sessão: cenas, modificadores, rig, configurações de render, câmeras | Trabalhar no Blender; só ele abre direito |
+
+Resumindo as diferenças:
+- **O que cabe dentro:** o `.obj` guarda **só a forma** (e UVs). O glTF, o GLB e o USDZ guardam também **esqueleto, animação e materiais**. O `.blend` guarda **tudo**, inclusive o que não é exportável.
+- **Quem abre:** o `.obj` é lido por praticamente tudo. O glTF e o GLB são o padrão atual para jogos e web. O USDZ é forte no mundo Apple. O `.blend` é exclusivo do Blender.
+- **Para o nosso jogo:** só o `.obj` funciona direto. Os outros precisam ser **convertidos para `.obj`**, e nessa conversão animações e esqueleto se perdem.
+
+Na hora de baixar um asset, a ordem de preferência para nós é:
+1. **`.obj`**, que já está pronto;
+2. **GLB**, que é fácil de converter e já traz a textura;
+3. **glTF**;
+4. **FBX** ou **`.blend`**, que precisam do Blender;
+5. **USDZ**, a última opção.
+
+===== USUÁRIO [2026-12-06 08:39:24] =====
+"red bird" (https://skfb.ly/prNEE) by amogusstrikesback2 is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/). "Leonard (Angry Birds Movie)" (https://skfb.ly/oVBPQ) by Guilherme Navarro is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/). "hiberworld minion pig" (https://skfb.ly/oQCsy) by amogusstrikesback2 is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/). "Angry Birds - Chuck" (https://skfb.ly/oHSxX) by gaddiellartey2010 is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/)."Angry Birds - Bomb" (https://skfb.ly/oHSxZ) by gaddiellartey2010 is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/). Pega no meu DOwnloads os 4 assets que baixei
+
+----- CLAUDE [2026-12-06 08:40:23] -----
+Copiei os 4 modelos para `assets/`, numa pasta nova, porque a antiga não existia mais. Os arquivos em `Downloads` continuam lá. O "red bird" da sua lista não estava em Downloads; como o Red já está no jogo, deixei sem ele.
+
+| Arquivo | Malhas | Triângulos | Texturas | Esqueleto | Conversão |
+|---|---|---|---|---|---|
+| `angry_birds_-_bomb.glb` | 1 | 3.050 | 1 | sim | igual à do Red |
+| `angry_birds_-_chuck.glb` | 1 | 3.659 | 1 | sim | igual à do Red |
+| `hiberworld_minion_pig.glb` | 1 | 6.500 | 1 | não | mais simples |
+| `leonard_angry_birds_movie.glb` | **4** | 8.012 | **3, mais 1 parte de cor sólida** | sim | **dá mais trabalho** |
+
+Nenhum dos 4 tem animação, e todos estão marcados como CC-BY-4.0, com o autor gravado dentro do próprio arquivo.
+
+**Por que o Leonard dá mais trabalho:** o nosso jogo desenha cada objeto com **uma** textura. O Leonard é dividido em 4 partes com materiais diferentes, então há dois caminhos:
+- converter cada parte num objeto separado, cada um com sua textura, e desenhar os 4 juntos;
+- juntar as texturas numa imagem só (um "atlas") e converter tudo como um objeto único.
+
+O segundo deixa o código mais simples. O primeiro é mais fácil de converter.
+
+**Para seguir, preciso saber:**
+1. **Qual o papel de cada um no jogo?** Inimigos, obstáculos, coletáveis, personagens selecionáveis? Isso muda como eles vão ser posicionados e desenhados.
+2. **Converto os 4 agora?** O processo é o mesmo do Red: `.obj` com a frente em +x e a textura em `data/`. Junto, adiciono os créditos que você passou ao [data/FONTES.txt](data/FONTES.txt).
+
+Sobre a licença, vale o mesmo aviso do Red: os personagens são da Rovio, então confirme com o professor se modelos de fãs são aceitos.
+
+===== USUÁRIO [2026-12-06 08:42:06] =====
+Faca o segundo. Eu te mandei os creditos, salve em algum lugar do projeto. 1. Coletaveis 2 Sim
+
+----- CLAUDE [2026-12-06 08:45:02] -----
+Os quatro modelos estão convertidos, e o carregador do projeto (`tinyobjloader`) leu todos sem avisos nem erros. Eles ainda não aparecem no jogo: o código continua sem os coletáveis.
+
+| Modelo | Arquivos em `data/` | Triângulos | Textura |
+|---|---|---|---|
+| Leonard | `leonard.obj` + `leonard_texture.png` | 4.150 | **atlas 520×592** (corpo + 2 olhos) |
+| Porco | `pig.obj` + `pig_texture.png` | 6.500 | 520×520, com as cores por vértice incorporadas |
+| Bomb | `bomb.obj` + `bomb_texture.png` | 3.050 | 520×520 |
+| Chuck | `chuck.obj` + `chuck_texture.png` | 3.659 | 520×520 |
+
+**Créditos:** os quatro textos que você mandou estão em [data/FONTES.txt](data/FONTES.txt), e cada `.obj` também traz o crédito no cabeçalho. O "red bird" ficou de fora porque não foi baixado nem é usado. Os GLB originais estão em `assets/`, numa pasta que recriei porque a antiga não existia mais.
+
+## O que a conversão fez
+
+- **Leonard em um objeto só:** as três texturas foram juntadas numa imagem (atlas), com 4 px de borda replicada para não vazar cor de uma para a outra. As coordenadas de textura foram remapeadas, e as do corpo, que eram negativas, foram deslocadas para dentro da imagem. A peça invisível do modelo, de transparência 0, foi descartada.
+- **Porco:** as cores por vértice foram multiplicadas na textura, porque o `.obj` não as guarda. Na média elas eram quase brancas, então a diferença em relação a ignorá-las é pequena.
+- **Orientação:** frente em +x e topo em +y, igual ao Red. Para Leonard, Bomb e Chuck, as juntas de olho e ombro confirmaram o lado esquerdo. O porco não tem esqueleto, então **assumi o padrão do glTF (frente em +z), sem confirmação**.
+- **Tamanho:** todos centrados na origem e cabendo numa esfera de **raio 1**. No código, basta escalar pelo raio que o coletável vai ter.
+- Nenhum triângulo precisou ter a ordem dos vértices corrigida.
+
+## O que não conferi
+
+Não gerei imagem de prévia desta vez; a verificação foi só numérica: carregamento, contagens, dimensões, intervalos de textura e o lado esquerdo pelas juntas. A conferência visual da textura e da frente, principalmente a do porco, vai ser feita quando eles entrarem no jogo.
+
+## Próximo passo: coletáveis no jogo
+
+Para implementar, preciso que você decida:
+1. **O que coletar dá ao jogador?** Pontos, empurrar o sol de volta para o leste, velocidade?
+2. **Onde eles aparecem?** Espalhados pelo terreno, no ar (para recompensar o voo), ou os dois?
+3. **Cada modelo tem um efeito diferente, ou é só variação visual?**
+
+===== USUÁRIO [2026-12-06 08:47:39] =====
+Primeiro posicione o porco pequeno, que deve se movimentar conforme uma curva de bezier. Duvidas?
+
+----- CLAUDE [2026-12-06 08:52:21] -----
+Os porcos estão no jogo. Compila, e a verificação numérica com as funções reais passou nos 2.400 porcos testados (20 terrenos). Não abri o jogo para vê-los, então a aparência e a frente do porco ainda precisam ser conferidas por você com `make run`.
+
+## Como funciona ([main.cpp](src/main.cpp))
+
+- **Distribuição:** cada "vaga" de **25 unidades** em x tem um porco, em posição sorteada. Como no terreno, cada porco é calculado a partir da semente e do número da vaga, sem nada guardado na memória. Ao cair e reiniciar com terreno novo, os porcos também mudam. São desenhados de 40 unidades atrás até 100 à frente, no máximo 7 por quadro.
+- **Curva (`PigControlPoints`):** P0 e P3 ficam a 8 unidades um do outro, numa direção horizontal sorteada. P1 e P2 ficam a 1/3 e 2/3 do caminho entre eles, deslocados para o lado; é isso que encurva a trajetória. Os quatro pontos ficam 1,5 a 4 acima do terreno, e se algum trecho da curva passar perto demais de um morro, a curva inteira sobe.
+- **Vai e volta (`PigModelMatrix`):** `t = ½ − ½·cos(fase)`, então a velocidade cai a zero nas pontas. Cada porco tem período (5 a 8 s) e fase próprios, para não andarem sincronizados.
+- **Orientação:** a frente segue `B'(t)`, a derivada da Bézier, inclusive subindo e descendo. Nas pontas, o porco gira 180° aos poucos.
+- **Integração:** `CubicBezier` e `CubicBezierDerivative` estão escritas na forma de Bernstein, como na Aula 16. O porco usa o toon shading e projeta sombra, como os outros objetos. O tempo do movimento congela no fim de jogo.
+
+## Verificação (2.400 porcos, 20 terrenos)
+
+| Teste | Resultado |
+|---|---|
+| Valores inválidos ou porco de cabeça para baixo | 0 |
+| Menor folga entre o porco e o terreno ao longo da curva | **1,0** (o exigido) |
+| Porco dentro da faixa | sim, até \|z\| = 17,5 de 24 |
+| Comprimento das curvas | 8 a 15,5 unidades |
+| Eixos de orientação | ortonormais |
+
+## Pontos para ajustar no teste
+
+- **Frente do porco:** o modelo não tem esqueleto, então assumi a frente padrão do glTF. Se ele andar de costas ou de lado, me avise e eu giro o modelo.
+- **Velocidade da virada:** nas pontas o giro chega a ~650°/s, uma volta de 180° em cerca de meio segundo. Para virar mais devagar, aumente `PIG_TURN_WIDTH`, que hoje vale 0,3.
+- **Coleta:** os porcos **ainda não são coletáveis**, o Red passa por eles. Esse é o próximo passo: colisão Red–porco, pontos e o porco sumir. Para isso, preciso saber quanto vale cada porco e se ele deve fazer algo além de dar pontos, como empurrar o sol para o leste.
+
+===== USUÁRIO [2026-12-06 09:00:28] =====
+Quero que tu adicione um balao no porco usando o Blender MCP
+
+----- CLAUDE [2026-12-06 09:00:54] -----
+Não consigo usar o Blender MCP aqui: **ele não está configurado nesta sessão** (nenhuma ferramenta do Blender aparece disponível) e **o Blender também não está instalado** no seu computador.
+
+Há dois caminhos:
+
+**1. Configurar o Blender MCP.** São três passos que só você pode fazer:
+   1. instalar o Blender (por exemplo, `sudo snap install blender --classic`);
+   2. instalar no Blender o add-on do `blender-mcp`, um arquivo `addon.py` que fica no GitHub do projeto, e ligar o servidor pelo painel lateral (tecla N, aba BlenderMCP);
+   3. registrar o MCP no Claude Code com `claude mcp add blender uvx blender-mcp`, e reiniciar a sessão.
+
+   Depois disso, eu modelo o balão no Blender e exporto o `.obj`.
+
+**2. Fazer o balão sem o Blender (recomendo).** Eu gero o balão por código: uma esfera levemente alongada, com um biquinho embaixo e um fio até o porco. Ele vira um `.obj` separado (`data/balloon.obj`), desenhado preso ao porco pela mesma matriz de modelagem. As vantagens:
+   - não mexe no modelo original do porco;
+   - o balão pode ter **cor própria** no shader, sem textura, e até variar de cor entre os porcos;
+   - dá para animar um balanço leve do balão em relação ao porco;
+   - e é rápido, sem instalar nada.
+
+Prefere configurar o Blender MCP ou que eu siga pelo caminho 2?
+
+===== USUÁRIO [2026-12-06 09:01:06] =====
+2
+
+----- CLAUDE [2026-12-06 09:04:00] -----
+Cada porco agora tem um balão preso em cima. O projeto compila, e conferi o comportamento do balão numericamente em 144 mil amostras (600 porcos), mas não abri o jogo. A conferência visual fica com você, com `make run`.
+
+## O modelo ([data/balloon.obj](data/balloon.obj))
+
+Gerei por código, sem o Blender, em dois objetos:
+- **`balloon`:** o corpo em forma de gota, mais largo em cima, com o biquinho do nó embaixo. Tem cerca de 0,8 de largura e o topo fica a 2,2 acima do porco.
+- **`balloon_string`:** um fio fino e levemente ondulado, do nó até o porco.
+
+A origem do modelo é o ponto onde o fio se prende. Conferi que todos os triângulos estão orientados para fora; na primeira versão havia uma dobra no nó, que corrigi.
+
+## No jogo ([main.cpp](src/main.cpp))
+
+- **Posição:** o fio se prende em cima do porco e acompanha o movimento dele pela curva (`BalloonModelMatrix`).
+- **Orientação:** o balão **não gira junto com o porco**. Ele fica em pé e se inclina **para trás** conforme a velocidade do porco, como se fosse arrastado pelo ar, mais um balanço lento para não parecer rígido. A inclinação máxima é de 28,6°, e na prática chega a 20°.
+- **Cores:** cada balão sorteia uma cor entre vermelho, amarelo, azul, verde, rosa e roxo. O fio é branco.
+- **Shader:** ganhou o objeto `BALLOON`, sem textura, com a cor vinda de um uniform (`object_color_srgb`). Ele usa o mesmo toon shading e projeta sombra.
+- Para isso, separei o cálculo do parâmetro da curva numa função própria, `PigCurveParameter`, usada pelo porco e pelo balão.
+
+## Verificação
+
+| Teste | Resultado |
+|---|---|
+| Valores inválidos | 0 |
+| Fio preso exatamente em cima do porco | sim (erro 0) |
+| Inclinação máxima | 20° (limite 28,6°) |
+| Porco andando a mais de 2 u/s: topo do balão para trás | **100%** das amostras |
+
+## Para ajustar
+
+As constantes `BALLOON_*` ficam em [main.cpp](src/main.cpp):
+- `BALLOON_DRAG`: o quanto o balão inclina com o movimento;
+- `BALLOON_WOBBLE`: o balanço lento;
+- `BALLOON_ATTACH_HEIGHT`: a altura em que o fio se prende, caso fique enterrado no porco ou flutuando acima dele.
+
+O script que gera o balão (`make_balloon.py`) está só na minha pasta temporária. Se quiser mudar o formato depois, posso colocá-lo no projeto, por exemplo em `tools/`.
+
+===== USUÁRIO [2026-12-06 09:05:19] =====
+Quero que todos os baloes do no porco pequeno sejam vermelhos. Agora adicione o porco grande, que deve ter 3 baloes azuis. Ele deve estar mais alto que o porco pequeno
+
+----- CLAUDE [2026-12-06 09:08:26] -----
+Fiz as duas mudanças: o porco pequeno tem sempre um balão **vermelho**, e há um **porco grande**, com o modelo do Leonard, carregando **3 balões azuis**, mais alto que o pequeno. Compila, e verifiquei tudo numericamente com as funções reais. Ainda não abri o jogo, então a aparência fica para você conferir com `make run`.
+
+## Como ficou ([main.cpp](src/main.cpp))
+
+Os porcos agora são definidos por uma tabela de tipos (`g_PigKinds`). Os dois tipos compartilham a curva de Bézier, o vai e volta, a orientação e os balões; o que muda são os parâmetros:
+
+| | Porco pequeno | Porco grande |
+|---|---|---|
+| Modelo | `pig.obj` | `leonard.obj` |
+| Raio | 0,6 | 1,1 |
+| Distância até o chão | 1,0 a 4,3 (média 2,8) | **4,5 a 8,5 (média 6,7)** |
+| Frequência | um a cada ~25 unidades | um a cada ~90 unidades |
+| Curva / ida e volta | 8 unidades / 5 a 8 s | 12 unidades / 7 a 10 s |
+| Balões | 1 vermelho | 3 azuis, 15% maiores |
+
+- **Três balões em leque:** cada um se inclina para fora numa direção diferente, a 120° um do outro, e todos os fios saem do mesmo ponto. Os três continuam inclinando para trás com o movimento e balançando cada um no seu ritmo.
+- **Sorteio independente:** cada tipo tem os seus sorteios. Ao reiniciar com terreno novo, os dois mudam.
+- **Organização:** o desenho dos porcos e balões foi para uma função só, `DrawPigs()`, usada tanto no desenho normal quanto na passada de sombras. Os porcos grandes também projetam sombra.
+- **Shader:** o shader ganhou o objeto `BIG_PIG`, que usa a textura em atlas do Leonard (`TextureImage4`).
+
+## Verificação
+
+| Teste | Resultado |
+|---|---|
+| Valores inválidos (108 mil amostras) | 0 |
+| Porco grande mais alto que o pequeno | sim: o mínimo do grande (4,5) passa a média do pequeno (2,8) |
+| Ambos dentro da faixa | sim |
+| Balões azuis se tocando | **corrigido**: na primeira versão eles se sobrepunham. Abri mais o leque e agora a menor distância entre centros é 1,29, para balões que se tocariam abaixo de 1,04 |
+| Porco grande encostando num pequeno ou no balão dele | 0,02% do tempo |
+
+## Pontos de atenção
+
+- **Frente do Leonard:** veio pelas juntas do esqueleto, então deve estar certa. A do porco pequeno continua sem confirmação.
+- **Altura dos fios:** se os fios parecerem enterrados no porco ou soltos acima dele, ajuste o `balloon_attach` de cada tipo na tabela, hoje 0,75 e 0,70.
+- **Coleta:** os porcos **ainda não são coletáveis**. Quando formos implementar, falta decidir quanto vale cada tipo. Pela altura e raridade, faz sentido o grande valer mais.
+
+===== USUÁRIO [2026-12-06 09:11:09] =====
+Eu quero que quando encostamos num porco ou no balao dele, ele suma e nos ganhamos velocidade
+
+----- CLAUDE [2026-12-06 09:12:47] -----
+Agora, ao encostar num porco ou no balão dele, o porco some e o Red ganha velocidade. O projeto compila e testei a coleta em 7 situações com as funções reais. Ainda não joguei para ver o efeito na prática.
+
+## Como funciona ([main.cpp](src/main.cpp), `CollectPigs`)
+
+- **Colisão:** o Red é uma esfera de raio 0,5, e cada porco e cada corpo de balão também são tratados como esferas. O teste é feito contra o **trecho percorrido** pelo Red desde o quadro anterior, então mesmo em alta velocidade ele não atravessa um porco sem coletá-lo. Os fios não contam.
+- **Sumir:** os porcos coletados vão para um conjunto de pares (tipo, vaga). Daí em diante não são mais desenhados, não fazem sombra e não podem ser coletados de novo. Ao reiniciar com R, o conjunto é limpo.
+- **Velocidade:** o porco pequeno dá **+3 u/s** e o grande **+6 u/s** (campo `speed_boost` em `g_PigKinds`). No chão o bônus vai para a velocidade ao longo do terreno; no ar, para a velocidade horizontal, então o voo fica mais longo na hora.
+
+## Testes
+
+| Situação | Coletou | Ganho |
+|---|---|---|
+| Porco pequeno, passando devagar, no chão | sim | velocidade 5 → 8 |
+| O mesmo porco de novo | **não** | nenhum |
+| Atravessando rápido, sem parar dentro do porco em nenhum quadro | sim | VH 5 → 8 |
+| Passando a 2,5 de distância, ao lado | **não** | nenhum |
+| Tocando só no balão | sim | +3 |
+| Porco grande, no ar | sim | VH 5 → 11 |
+| Tocando só no 3º balão do porco grande | sim | +6 |
+
+## Pontos em aberto
+
+- **Pontuação:** o SPEC diz que coletar dá **pontos** ("acumular pontos"), e hoje só dá velocidade. Se quiser, adiciono um contador no HUD e um placar na tela de fim de jogo.
+- **Sensação da coleta:** o porco simplesmente desaparece. Um efeito curto, como o balão "estourando" ou o porco subindo e sumindo, deixaria a coleta mais clara.
+- **Ajuste fino:** o raio de colisão do porco é 80% do raio desenhado (`PIG_HIT_FRACTION`), porque o modelo não preenche toda a esfera que o contém. Se a coleta parecer generosa ou difícil demais, é esse o valor a ajustar.
+
+===== USUÁRIO [2026-12-06 09:16:44] =====
+Eu quero que a HUD padrao so exiba Distancia ( que vai ser a pontuacao principal). Quero que a HUD atual so seja exibida enquanto segurarmos TAB. Tambem quero que esc desvencilie o mouse do modo de primeira pessoa, para que possamos usar modo de tela cheia
+
+----- CLAUDE [2026-12-06 09:17:55] -----
+Fiz as três mudanças. O projeto compila sem erros, mas não abri o jogo para conferir: o comportamento do teclado e do mouse precisa ser testado por você com `make run`.
+
+## HUD padrão: só a distância
+
+- **O que aparece:** `Distancia: 1234`, centralizado no topo, em letras grandes e brancas com contorno preto. É legível de dia e à noite, e continua visível na tela de fim de jogo.
+- **Sem acento:** escrevi "Distancia" porque não tenho certeza de que a fonte do texto suporta letras acentuadas.
+- **Qual distância:** é a `g_DistanceTraveled`, que conta só o avanço em +x. Recuar não desconta, e virar de lado conta menos.
+
+## TAB: o restante da HUD
+
+- Enquanto **TAB** estiver segurado, aparece tudo o que existia antes: velocidades, altura, dados do sol, ângulos, projeção, FPS e a **barra do sol**.
+- Nesse modo, a distância desce algumas linhas para não ficar por cima do texto.
+- A tecla **H** saiu, porque o TAB faz o papel dela.
+- **A barra do sol também ficou só no TAB**, porque você pediu que o padrão fosse só a distância. Como ela é a única forma de ver o sol depois do meio-dia (ele fica atrás da câmera), sem ela o fim do dia chega de surpresa. Se preferir mantê-la sempre visível, é uma linha.
+
+## ESC: soltar o mouse
+
+- **ESC** solta o cursor: ele aparece de novo, pode sair da janela, e mover o mouse não controla mais o Red. O dive e a câmera livre são soltos junto, para não ficarem presos.
+- **Um clique na janela** captura o mouse de novo. Esse clique só recaptura: não dispara dive nem gira a câmera.
+- **Para fechar o jogo**, use o botão de fechar da janela, porque o ESC não fecha mais.
+
+Com o mouse livre, você consegue usar o gerenciador de janelas para maximizar ou pôr em tela cheia. Se quiser, adiciono uma tecla (como **F11**) que alterna a tela cheia de dentro do jogo, pela GLFW.
+
+Um efeito colateral: com o mouse solto, **o jogo continua rodando**, então o sol anda e o Red segue sem você controlar. Se preferir, posso fazer o ESC pausar o jogo também.
+
+===== USUÁRIO [2026-12-06 09:19:32] =====
+QUero que quando estamos em alta velocidade, o FOV aumente
+
+----- CLAUDE [2026-12-06 09:20:09] -----
+Agora o FOV aumenta com a velocidade. O projeto compila sem erros, mas não abri o jogo para ver o efeito.
+
+## Como funciona ([main.cpp](src/main.cpp), na montagem da projeção perspectiva)
+
+| Velocidade | FOV vertical |
+|---|---|
+| até 8 u/s | **60°** (o valor de antes) |
+| 16,5 u/s | ~72° |
+| 25 u/s ou mais | **85°** |
+
+- **Velocidade usada:** é a `g_PlayerSpeed`, que no chão é a velocidade ao longo do terreno e no ar é a velocidade total, queda incluída. Então mergulhar rápido também abre a visão.
+- **Curva:** entre 8 e 25 u/s a transição é suave (smoothstep), sem degraus nas pontas.
+- **Suavização no tempo:** o FOV na tela persegue o valor desejado com taxa de 3/s, ou seja, leva por volta de meio segundo para se ajustar. Assim, ganhos ou perdas bruscas de velocidade, como coletar um porco ou pousar mal, não fazem a imagem "pular".
+- **Projeção ortográfica:** não é afetada.
+
+## Para ajustar
+
+Os parâmetros são as constantes `CAMERA_FOV_*` em [main.cpp](src/main.cpp):
+- **`CAMERA_FOV_MAX`:** acima de ~90° as bordas da tela começam a ficar bem distorcidas.
+- **`CAMERA_FOV_SPEED_MIN` e `CAMERA_FOV_SPEED_MAX`:** definem a partir de que velocidade o efeito começa e quando chega ao máximo.
+- **`CAMERA_FOV_RATE`:** um valor maior deixa a resposta mais rápida; um menor, mais "cinematográfica".
+
+===== USUÁRIO [2026-12-06 09:23:26] =====
+Consegue colocar triangulos brancos nos cantos da tela piscando enquanto temos fov expandido?
+
+----- CLAUDE [2026-12-06 09:25:21] -----
+Agora aparecem triângulos brancos piscando nos quatro cantos da tela enquanto o FOV está expandido. O projeto compila sem erros. Conferi as contas da posição na mão, mas não vi o efeito rodando, então teste com `make run` e me diga se o tamanho e o ritmo agradam.
+
+## Como funciona ([main.cpp](src/main.cpp), `DrawSpeedTriangles`)
+
+- **Formato:** um triângulo retângulo em cada canto, com os catetos sobre as bordas da tela, cada um com **12% da meia-largura da tela**. O cateto vertical é corrigido pela proporção da janela, para os dois catetos terem o mesmo tamanho em pixels.
+- **Quando aparecem:** a partir de 5% de expansão do FOV, o que dá por volta de 9 u/s. A opacidade cresce com a expansão e chega a 85% a partir de 60% da expansão (cerca de 18 u/s).
+- **Piscando:** 8 vezes por segundo, alternando em diagonal: superior esquerdo com inferior direito, depois os outros dois.
+- **Fim de jogo:** os triângulos somem, e também não aparecem na projeção ortográfica.
+- **Por cima de tudo:** são desenhados depois da cena e antes do texto, sem teste de profundidade, então nada os cobre.
+
+**Como é desenhado:** é uma técnica de sobreposição em tela que reaproveita o shader principal. Com as matrizes `view` e `projection` iguais à identidade, a matriz de modelagem já posiciona o triângulo direto nas coordenadas da tela (NDC, de −1 a 1). A escala por `(±1, ±1)` vira o triângulo para dentro em cada canto. O shader ganhou o objeto `SPEED_TRIANGLE`: branco, sem iluminação nem neblina, com transparência.
+
+## Para ajustar (constantes `SPEED_TRIANGLE_*`)
+
+| Constante | O que controla | Valor |
+|---|---|---|
+| `SPEED_TRIANGLE_SIZE` | tamanho | 0,12 |
+| `SPEED_TRIANGLE_BLINK_HZ` | velocidade do pisca | 8 Hz |
+| `SPEED_TRIANGLE_MAX_ALPHA` | opacidade máxima | 0,85 |
+| `SPEED_TRIANGLE_MIN_FOV` | a partir de quanto aparecem | 5% da expansão |
+
+Se piscar a 8 Hz ficar incômodo, vale testar 4 Hz, ou trocar o liga-desliga por um pulso suave de opacidade.
+
+===== USUÁRIO [2026-12-06 09:25:46] =====
+<ide_opened_file>The user opened the file /home/rafastephanou/Projects/ProjetoCG/TrabalhoCG/prompt_history.txt in the IDE. This may or may not be related to the current task.</ide_opened_file>
+Quero que esc volte a fechar o jogo. F deve alternar entre fullscreen e janela
+
+----- CLAUDE [2026-12-06 09:26:42] -----
+Pronto: o **ESC** voltou a fechar o jogo e o **F** alterna entre tela cheia e janela. O projeto compila sem erros. A tela cheia depende do monitor e do gerenciador de janelas, então não testei; confira com `make run`.
+
+- **F → tela cheia:** a janela ocupa o monitor principal, na resolução atual dele (`ToggleFullscreen` em [main.cpp](src/main.cpp)).
+- **F de novo → janela:** ela volta exatamente à posição e ao tamanho que tinha antes.
+- **Ajuste da imagem:** ao trocar de modo, a GLFW chama o callback de redimensionamento, que já atualiza o viewport e a proporção da projeção. Os triângulos dos cantos e o texto também se adaptam, porque são calculados a partir do tamanho atual da janela.
+- **Mouse:** continua capturado nos dois modos.
+- **Código removido:** tirei o mecanismo de soltar o mouse com ESC e recapturar com clique, que ficaria sem uso. Também conferi que a tecla F não é usada pelo código de correção automática (`correcao.cpp`).
+
+===== USUÁRIO [2026-12-06 09:29:51] =====
+Retire os triangulos no canto. Tambem quero que use /home/rafastephanou/Downloads/feast-of-flesh-bb-font como a fonte Que exibe a distancia. Aumente um pouco o tamanho e use um amarelo-alaranjado na fonte
+
+===== USUÁRIO [2026-12-06 09:30:57] =====
+Quero que tu inclua um ocenao embaixo do mapa, onde o passaro pode cair, e tambem inclua paredes de terra sob as duas bordas do nosso terreno
+
+----- CLAUDE [2026-12-06 09:35:24] -----
+Fiz as quatro mudanças: tirei os triângulos dos cantos, a distância usa a fonte nova, e há um oceano embaixo da pista com paredes de terra nas duas bordas. O jogo compila. Abri ele algumas vezes por poucos segundos para tirar capturas de tela (a janela pode ter aparecido na sua tela). Nelas apareceram a fonte nova, o oceano, uma parede e a tela "Tomou banho".
+
+- **Triângulos dos cantos:** removidos do código e do shader. O aumento do FOV em alta velocidade continua.
+- **Fonte da distância:**
+  - Usa a Feast of Flesh BB, em amarelo-alaranjado (1.0, 0.65, 0.1), com sombra preta.
+  - Está um pouco maior que antes, com 64 px de altura ([textrendering.cpp](src/textrendering.cpp)).
+  - Essa fonte só tem maiúsculas, então o texto aparece como "DISTANCIA: 9".
+  - Copiei o `.ttf` para `data/feast_of_flesh.ttf` e o `stb_truetype.h` (achado em outro projeto na sua pasta Downloads) para `include/`. Se a fonte não carregar, a distância volta a usar a fonte antiga.
+- **Oceano:**
+  - Fica na altura −10 e acompanha o jogador. A borda some na neblina.
+  - As ondas são animadas no shader, mudando a iluminação; a superfície continua plana. Tem também o reflexo do sol, e recebe sombras.
+  - Tocar a água agora dá a tela "Tomou banho", no lugar do antigo limite invisível na mesma altura.
+- **Paredes de terra:**
+  - Descem das duas bordas da pista até abaixo da água ([terrain.cpp](src/terrain.cpp)). Estão em tom marrom e escurecem com a profundidade.
+  - Se o pássaro cair pela borda e voltar em direção à pista abaixo do nível dela, ele bate na parede e continua caindo até a água.
+  - Em 39 terrenos testados, o ponto mais baixo foi −6, então sempre sobram pelo menos 4 unidades de parede visível acima da água.
+
+Adicionei a fonte em `data/FONTES.txt`. A licença dela é "freeware, uso não comercial", o que serve para o trabalho. Não fiz commit.
+
+Para testar: `make run`.
+
+===== USUÁRIO [2026-12-06 09:36:27] =====
+QUero qeu as paredes ssejam de terra marrom.
+
+===== USUÁRIO [2026-12-06 09:37:43] =====
+Depois: Adicione os outros passaros tambem como coletaeis. Devem ter altitude mais alta que o porco grande. O chuck deve nos deixar mais rapido, e deixar os cantos da tela com amarelo degrade, e o bomb deve dexiar o nosso passaro maior, com hitbox proporcionalmente maior
+
+----- CLAUDE [2026-12-06 09:40:35] -----
+Pronto, fiz as duas coisas: as paredes agora são de terra marrom, e o Chuck e o Bomb viraram coletáveis com os efeitos que você pediu. Compila e rodei para conferir nas capturas de tela. Testei os efeitos ligando os dois desde o início numa versão temporária, que já removi. Não testei pegar um Chuck ou Bomb de verdade jogando.
+
+**Paredes:** não usam mais a textura da grama tingida. Agora são marrons, com faixas horizontais onduladas em dois tons de terra. Da textura da grama só aproveito o brilho, para dar granulação. Elas escurecem perto da água.
+
+**Chuck e Bomb:**
+- **Altura:** voam sem balão, sempre acima do porco grande. Eles ficam 11 a 15 unidades acima do terreno, com folga mínima de pelo menos 9. O porco grande fica a 5,5–8 unidades, com folga de 4,5.
+- **Frequência:** são mais raros que os porcos: um Chuck a cada ~140 unidades em x e um Bomb a cada ~170.
+- **Movimento:** vão e voltam numa curva de Bézier, como os porcos.
+- **Chuck:**
+  - Ao ser pego, dá +4 de velocidade na hora.
+  - Durante 6 s, empurra o pássaro para a frente com aceleração de 5 unidades/s².
+  - Enquanto dura, os cantos da tela ficam com um degradê amarelo que pulsa de leve e some aos poucos no último segundo.
+- **Bomb:**
+  - Durante 10 s, o pássaro fica com o dobro do tamanho, crescendo e encolhendo suavemente.
+  - O raio de colisão acompanha o tamanho em tudo: terreno, paredes, oceano e coleta.
+
+**Decisões que tomei sozinho:**
+- **Efeitos temporários:** você não disse se deviam ser permanentes ou temporários, então fiz temporários. Pegar outro do mesmo tipo reinicia o tempo.
+- **Valores ajustáveis:** a duração, a aceleração e o tamanho estão nas constantes `CHUCK_*` e `BOMB_*` em [main.cpp](src/main.cpp).
+
+**Para testar jogando:** confirme se o pássaro consegue chegar a essa altura com frequência. Se ficar difícil demais, é só baixar `min_hover`, `max_hover` e `min_clearance` das linhas `chuck` e `bomb` na tabela `g_PigKinds`.
+
+Não fiz commit. Para testar: `make run`.
+
+===== USUÁRIO [2026-12-06 09:41:55] =====
+Acho que os porcos pequenos estao olhando pra direcao contraria do movimento
+
+----- CLAUDE [2026-12-06 09:42:32] -----
+Você tinha razão: o modelo do porco pequeno estava de costas. O focinho ficava em −x e o rabinho em +x, mas o jogo usa +x como a frente de todos os modelos. Era uma pendência que eu não tinha conferido quando converti o modelo.
+
+Corrigi girando o porco 180° em torno do eixo vertical direto no [pig.obj](data/pig.obj), incluindo as normais. O giro não inverte as faces, e o balão continua preso no topo, no mesmo lugar. Conferi pelos vértices que agora o focinho fica em +x.
+
+Na mesma checagem, o Leonard, o Red, o Chuck e o Bomb já estavam com a frente certa.
+
+Não precisa recompilar, porque o modelo é lido na inicialização. Basta rodar `make run`; não rodei o jogo depois da troca.
+
+===== USUÁRIO [2026-12-06 09:45:26] =====
+Nerfa o chuck
+
+----- CLAUDE [2026-12-06 09:45:36] -----
+Enfraqueci o Chuck. Agora ele dá no total cerca de 14 de velocidade, contra cerca de 34 antes:
+
+| | Antes | Agora |
+|---|---|---|
+| Impulso na hora | +4 | +2 |
+| Aceleração durante o efeito | 5 u/s² | 3 u/s² |
+| Duração (e do amarelo nos cantos) | 6 s | 4 s |
+| **Ganho total** | **~34** | **~14** |
+
+Compila. Não testei jogando. Se quiser ajustar mais, os valores estão em `CHUCK_DURATION`, `CHUCK_ACCELERATION` e no penúltimo número da linha `chuck` da tabela `g_PigKinds`, em [main.cpp](src/main.cpp).
+
+===== USUÁRIO [2026-12-06 09:48:38] =====
+Tem ideia de como podemos deixar o visual do terreno mais cartoon? Esta texturizado demais
+
+----- CLAUDE [2026-12-06 09:48:51] -----
+Sim. O que dá esse aspecto é a textura de foto (`rocky_terrain_02`), cheia de detalhe pequeno. Num visual cartoon a cor vem em áreas chapadas, e quem desenha o relevo é a luz. O toon shading de 3 faixas que já existe faz esse papel; hoje a textura briga com ele.
+
+O que eu faria, em ordem de impacto (tudo no ramo `TERRAIN` do [shader_fragment.glsl](src/shader_fragment.glsl), sem mexer no C++):
+
+1. **Trocar a foto por cor chapada que depende da inclinação.** Usaria verde-grama no plano e terra/rocha nas encostas íngremes, com a troca num degrau seco e não num degradê. A normal já está disponível, então é só comparar o `n.y` com um limiar. Isso sozinho já muda bastante o visual.
+2. **Manchas grandes de cor.** Uma variação de baixa frequência, feita com senos ou ruído sobre `p.xz`, alternando dois ou três tons de verde em manchas de vários metros com bordas definidas. Assim o chão não fica monótono sem voltar a ter textura.
+3. **Picos com outra cor.** Acima de uma altura, as montanhas ganhariam um tom mais claro, de pedra clara ou neve, também com degrau seco. Isso destaca as montanhas íngremes.
+4. **Textura só como detalhe leve, ou nenhuma.** Se quiser algum grão, usaria só o brilho da textura, com peso de uns 10–15%, numa escala maior. É o mesmo truque que usei nas paredes.
+5. **Contorno preto (opcional, dá mais trabalho).** É o que mais grita "desenho animado". Nos modelos (Red, porcos, pássaros), o jeito mais simples é o *inverted hull*: desenhar o modelo de novo, um pouco inflado, todo preto e só com as faces de trás. No terreno teria que ser um pós-processamento de bordas, que é bem mais trabalhoso.
+
+Minha recomendação é fazer o 1, o 2, o 3 e o 4 juntos, que é rápido e muda bastante o resultado. O contorno ficaria para depois, se quiserem ir além. Quer que eu implemente?
+
+===== USUÁRIO [2026-12-06 09:49:20] =====
+Gostei. 1 2 3 4.
+
+----- CLAUDE [2026-12-06 09:51:04] -----
+O terreno agora tem cara de cartoon: só cores chapadas com bordas nítidas, e o relevo fica por conta do toon shading. Compila, e rodei o jogo para tirar capturas de tela. Ficou bem mais limpo:
+
+1. **Manchas de grama:** dois tons de verde em manchas grandes e irregulares.
+2. **Terra nas encostas:** a grama vira terra marrom nas partes íngremes, mais ou menos 10% do terreno.
+3. **Neve nos picos:** os topos das montanhas mais altas, uns 4% do terreno, ficam brancos. A borda da neve ondula em vez de ser uma linha reta.
+4. **Textura da foto:** sobrou só um grão leve, com 15% de peso e numa escala maior.
+
+Os limiares de inclinação e altura vieram de amostras do terreno real, não foram chutados. Tudo ficou no ramo `TERRAIN` do [shader_fragment.glsl](src/shader_fragment.glsl). As cores e os limiares (`0.78` para a encosta e `6.5` para a neve) estão no começo do bloco, se quiser ajustar.
+
+Na primeira tentativa de captura, peguei sem querer a janela do jogo que você já tinha aberto, porque as duas têm o mesmo título. Não mexi nela. Ela ainda usa o shader antigo, então feche e rode `make run` de novo para ver o terreno novo.
+
+===== USUÁRIO [2026-12-06 09:53:36] =====
+Deixe a grama um pouco mais escura; QUero que a neve tenha que ser mais alta; Deixe as sombras do terreno um pouco mais suaves
+
+----- CLAUDE [2026-12-06 09:54:35] -----
+Fiz os três ajustes. Compila, e rodei o jogo para conferir nas capturas de tela.
+
+- **Grama mais escura:** os dois tons de verde estão cerca de 30% mais escuros no shader. Na primeira tentativa a mudança quase não apareceu, porque as sombras mais claras devolveram parte do brilho. Por isso escureci mais uma vez, e agora fica um verde mais fechado.
+- **Neve mais alta:** o limite subiu de 6,5 para 8,5. Agora só cerca de 1% do terreno tem neve, então ela fica só nos picos mais altos.
+- **Sombras do terreno mais suaves:**
+  - As faixas escura e intermediária do toon shading ficaram mais claras no terreno (de 0,25 para 0,42 e de 0,55 para 0,68), o que dá menos contraste com a parte iluminada.
+  - A passagem entre as faixas virou um degradê curto, no lugar do degrau de um pixel.
+  - Os personagens e os porcos mantêm o contraste original.
+
+Tudo isso está em [shader_fragment.glsl](src/shader_fragment.glsl). As capturas foram tiradas só da minha janela, sem tocar na sua. Feche e rode `make run` de novo para ver as mudanças.
+
+===== USUÁRIO [2026-12-06 09:56:15] =====
+Quero que quando damos dash no solo, saiam particulas de terra de tras da gente
+
+----- CLAUDE [2026-12-06 09:57:50] -----
+Agora, quando você dá dash no chão, saem torrões de terra de trás do pássaro. O jogo não tem um dash separado, então considerei dash como segurar o dive (botão esquerdo) com o pássaro encostado no terreno. Testei com uma versão temporária que deixava o dive sempre pressionado (já removida). As partículas aparecem nas capturas de tela, saindo em leque de trás do Red.
+
+- **Como saem:** nascem perto do ponto de contato, um pouco atrás do pássaro. São jogadas para trás, para cima e um pouco para os lados, com valores sorteados. Quanto mais rápido você vai, mais partículas saem.
+- **Movimento:** caem com gravidade. Quando batem no chão, ficam paradas ali e somem aos poucos, como terra assentando. Cada uma dura entre 0,5 e 0,9 s, encolhe e fica transparente no fim.
+- **Visual:** são discos marrons com borda mais escura, no mesmo estilo cartoon do terreno, sempre virados para a câmera. Escurecem junto com a luz do sol ao entardecer. Aumentei um pouco o tamanho depois do teste.
+- **Com o Bomb:** quando o pássaro está grande, as partículas ficam maiores na mesma proporção.
+- **Reiniciar:** apertar R limpa as partículas.
+
+O código está em `UpdateDirtParticles` e `DrawDirtParticles` em [main.cpp](src/main.cpp). O formato do torrão está no ramo `DIRT` do [shader_fragment.glsl](src/shader_fragment.glsl). Para ajustar a quantidade e a força, mexa nas constantes `DIRT_*`.
+
+Compila. Feche a sua instância e rode `make run` de novo para ver.
+
+===== USUÁRIO [2026-12-06 10:05:00] =====
+I want all collectables in the same range, the only difference will be rarity
+
+----- CLAUDE [2026-12-06 10:05:28] -----
+All four collectibles now fly in the same height band, and rarity is the only thing that changes where they show up. It compiles; I haven't run the game since the change.
+
+Every type uses one shared range: 1.5 to 8 units above the terrain, never closer than 1 unit along its whole path. I picked this band to span what the small pig and the big pig used before, so you get some near the ground and some higher up. You can change it with the `COLLECTIBLE_*` constants just above `g_PigKinds` in [main.cpp](src/main.cpp).
+
+Rarity is unchanged, measured as average spacing along the track:
+
+| Collectible | One every |
+|---|---|
+| Small pig | ~25 units |
+| Big pig | ~90 units |
+| Chuck | ~140 units |
+| Bomb | ~170 units |
+
+Besides rarity, the types still differ in size, balloons, the speed gained on pickup, the Chuck and Bomb effects, and how fast and how far each one moves along its curve. Say if you want the movement made the same for all of them too.
+
+===== USUÁRIO [2026-12-06 11:32:25] =====
+Pegue os mp3 que adicionei em downloads. QUero saber se /home/rafastephanou/Downloads/angry-birds-theme-song-audiotrimmer.mp3 tem a musica compelta
+
+----- CLAUDE [2026-12-06 11:32:43] -----
+Não, esse arquivo não tem a música completa. `angry-birds-theme-song-audiotrimmer.mp3` dura só **8,1 segundos**, e o tema completo tem por volta de 2 a 3 minutos. O nome já sugere que ele saiu de um cortador de áudio.
+
+Ele também termina cortado no meio da música: o último meio segundo está tão alto quanto o resto, sem nenhum fade out. Se usarmos esse arquivo em loop como música de fundo, vai dar para ouvir um "pulo" a cada 8 segundos.
+
+Os outros MP3s que estão em Downloads são todos efeitos curtos:
+
+| Arquivo | Duração |
+|---|---|
+| angry-birds-go-foreman-pig-crash.mp3 | 3,8 s |
+| angry-birds-pigs-out-pig-scream.mp3 | 0,9 s |
+| bomb-explode-angry-birds.mp3 | 1,0 s |
+| chuck-hurt-3-angry-birds_dTjaUMG.mp3 | 0,7 s |
+
+Para música de fundo, o ideal é baixar a versão completa, ou um trecho feito para repetir em loop.
+
+===== USUÁRIO [2026-12-06 11:36:18] =====
+Quero que tu toque cada som quando coleta coletavel. Considere que o angry-birds-pigs-out-pig-scream.mp3eh pro porco pequeno e o angry-birds-go-foreman-pig-crash.mp3 pro grande. Inclui a nova musica no downloads.
+
+----- CLAUDE [2026-12-06 11:38:02] -----
+Agora cada coletável toca um som ao ser pego, e a música nova (Bad Piggies Theme) fica em loop no fundo. O jogo compilou e os cinco arquivos de áudio são lidos sem erro, mas não rodei o jogo para ouvir, para não tocar som na sua máquina. Para testar, feche a instância antiga e rode `make run`.
+
+| Coletável | Som |
+|---|---|
+| Porco pequeno | pig scream |
+| Porco grande | foreman pig crash |
+| Chuck | chuck hurt |
+| Bomb | bomb explode |
+
+- **Como funciona:** o áudio usa a biblioteca miniaudio, um único arquivo de cabeçalho em `include/miniaudio.h` (copiado do raylib que estava em `Downloads`). O código fica em [src/audio.cpp](src/audio.cpp), e em [main.cpp](src/main.cpp) o som é tocado no momento da coleta.
+- **Pegar dois iguais seguidos:** se você pegar dois coletáveis do mesmo tipo muito rápido, o som recomeça do início em vez de tocar duas vezes por cima.
+- **Música:** o FLAC tinha 31 MB, então converti para MP3 de 3,2 MB. Ela toca a 35% do volume; para mudar, ajuste `MUSIC_VOLUME` em `main.cpp`. Ela continua tocando na tela de fim de jogo.
+- **Sem placa de som:** se o áudio não abrir, o jogo roda normalmente, só que em silêncio.
+- **Arquivos:** os sons foram copiados para `data/sounds/` com nomes simples. Também coloquei os créditos em `data/FONTES.txt` e adicionei `audio.cpp` ao `CMakeLists.txt` e ao `Makefile.macOS`. Este último também não listava `terrain.cpp` e `correcao.cpp`, que acrescentei junto.
+
+As músicas e os efeitos são da Rovio, com direitos autorais. Para um trabalho de faculdade costuma não ter problema, mas vale citar a origem no relatório.
+
+===== USUÁRIO [2026-12-06 11:41:09] =====
+Quero que a musica va de 0,5x da velocidade original ate 1x de acordo com a velocidade. o volume deve ir de 0,1 ate 1
+
+----- CLAUDE [2026-12-06 11:41:52] -----
+Agora a música acelera e fica mais alta conforme o pássaro ganha velocidade: vai de 0,5x com volume 0,1 até 1x com volume 1. Compilou sem erros, mas não rodei o jogo para ouvir.
+
+- **Faixa de velocidade:** o jogo não tem velocidade máxima, então escolhi 30 unidades/s como o ponto de música "normal".
+  - Em 3 unidades/s (a velocidade mínima do jogo) a música fica em 0,5x e volume 0,1.
+  - A partir de 30 unidades/s fica em 1x e volume 1.
+  - Entre esses dois pontos, velocidade e volume sobem em linha reta.
+  - Se você costuma passar de 30 com facilidade, ou quase nunca chega lá, é só mudar `MUSIC_FULL_PLAYER_SPEED` em [main.cpp](src/main.cpp).
+- **O tom muda junto:** como num toca-discos, a 0,5x a música fica mais lenta e também uma oitava mais grave. Manter o tom mudando só a velocidade exigiria um algoritmo de time-stretch, que a miniaudio não tem pronto.
+- **Suavização:** a música leva cerca de 0,25 s para acompanhar mudanças de velocidade, para que pequenas oscilações não fiquem audíveis.
+- **Fim de jogo:** a música fica congelada no nível em que estava. Ao reiniciar com R, ela desce suavemente para 0,5x.
+
+A lógica está em `UpdateMusic()` em [main.cpp](src/main.cpp), chamada a cada quadro, e a mudança de velocidade e volume em [audio.cpp](src/audio.cpp).
+
+===== USUÁRIO [2026-12-06 11:43:57] =====
+tire variacao de tom e volume
+
+===== USUÁRIO [2026-12-06 11:46:23] =====
+Depois: A hitbox do fio do balao deve ter a mesma circunferencia do balao; 2: Para o buff do bomb, aumente a duracao do tempo e tamanho do passaro em 1,5x
+
+----- CLAUDE [2026-12-06 11:47:08] -----
+Fiz as três mudanças e o jogo compila sem erros, mas não rodei para ouvir ou ver nada.
+
+**Música sem mudar tom nem volume**
+- A velocidade continua indo de 0,5x a 1x conforme a velocidade do pássaro, mas agora o tom das notas não muda. Para isso escrevi em [audio.cpp](src/audio.cpp) um "time-stretch" (algoritmo WSOLA), que estica o áudio sem deixá-lo mais grave.
+- O volume ficou fixo em 0,35, o mesmo de antes do pedido de variação. Para mudar, ajuste `MUSIC_VOLUME` em `main.cpp`.
+- Testei o algoritmo fora do jogo, sem tocar som:
+  - a 1x a saída é praticamente idêntica ao arquivo original;
+  - a 0,5x o tom e o volume medidos ficam praticamente iguais aos do original.
+- Em 0,5x pode aparecer um leve efeito de "eco" ou "ondulação", que é normal nesse tipo de técnica.
+
+**Fio do balão**
+- O balão inteiro, fio e corpo, virou uma área de colisão em forma de cápsula. Ela vai do ponto onde o fio se prende até o centro do corpo, com a mesma largura do balão.
+- Agora encostar em qualquer ponto do fio conta como coletar.
+
+**Bomb**
+
+| | Antes | Agora |
+|---|---|---|
+| Duração | 10 s | 15 s |
+| Tamanho do pássaro | 2x | 3x |
+
+A área de colisão do pássaro cresce junto, já que ela usa o raio atual.
+
+Com 3x, o pássaro fica com 1,5 unidade de raio, então pode acabar encostando mais nas paredes da borda e cobrindo mais a tela. Se ficar grande demais, mude `BOMB_SCALE` em [main.cpp](src/main.cpp).
+
+===== USUÁRIO [2026-12-06 11:49:09] =====
+Como esta a duracao do dia/noite atualmente? Quero que deixe mais dificil. Fale como ficou
+
+----- CLAUDE [2026-12-06 11:49:42] -----
+Deixei o dia mais curto e mais exigente. Compila sem erros, mas não joguei para testar o equilíbrio.
+
+**Como funciona:** o sol nasce a 60° e o jogo acaba quando ele chega a 180° (pôr do sol). O tempo empurra o sol para oeste, e cada unidade que você avança em +x o puxa 0,015 rad de volta para leste. Existe uma "velocidade de equilíbrio" em que ele fica parado. Ela começa baixa e cresce com a distância percorrida até um limite.
+
+| | Antes | Agora |
+|---|---|---|
+| Velocidade de equilíbrio no início | 8 un/s | 10 un/s |
+| Velocidade de equilíbrio máxima | 25 un/s | 28 un/s |
+| Distância até atingir o máximo | 2000 un | 1500 un |
+| Até onde dá para empurrar o sol para leste | 8,6° (quase o horizonte) | ~34° |
+| Parado no início, tempo até anoitecer | ~17,5 s | ~14 s |
+| No máximo da dificuldade, parado e com a reserva cheia | ~8 s | ~6 s |
+
+O que muda na prática:
+- **Pressão desde o começo:** você precisa andar a 10 un/s só para o sol não avançar.
+- **Dificuldade chega mais cedo:** o máximo vem em 1500 unidades, e a velocidade exigida fica 12% maior.
+- **Menos reserva:** antes, quem corria bem conseguia levar o sol até quase o horizonte leste e "guardar" muito dia. Agora o sol não volta para antes de ~34°, então uma sequência ruim custa mais caro.
+
+A 28 un/s no fim, a música também já está praticamente em 1x, porque ela atinge a velocidade normal a 30 un/s.
+
+Os valores estão em `SUN_START_EQUILIBRIUM_SPEED`, `SUN_MAX_EQUILIBRIUM_SPEED`, `SUN_RAMP_DISTANCE` e `SUN_MIN_ANGLE` em [main.cpp](src/main.cpp). Se ficar difícil demais, o ajuste com mais efeito é baixar `SUN_MAX_EQUILIBRIUM_SPEED`.
+
+===== USUÁRIO [2026-12-06 13:06:41] =====
+tire o coelho do inico
+
+----- CLAUDE [2026-12-06 13:07:03] -----
+Tirei o coelho do início da pista. O jogo compila sem erros, mas não rodei para ver.
+
+Em [main.cpp](src/main.cpp), removi:
+- o desenho do coelho na cena;
+- a sombra dele;
+- a função que o posicionava;
+- o carregamento de `bunny.obj`, para não ocupar memória à toa.
+
+O arquivo `data/bunny.obj` e o identificador `BUNNY` no shader continuam no projeto, sem uso. Se quiser, apago os dois também.
+
+===== USUÁRIO [2026-12-06 13:07:54] =====
+Quero que as particulas sejam menores e mais simples
+
+----- CLAUDE [2026-12-06 13:08:25] -----
+Deixei as partículas de terra menores e mais simples. O código compila, mas não abri o jogo para ver, então o shader também não foi testado na prática.
+
+- **Tamanho:** cerca de metade do anterior. Agora variam de 0,045 a 0,08, antes iam de 0,09 a 0,19. Com o buff do Bomb elas continuam crescendo junto com o pássaro.
+- **Visual:** cada partícula virou um disco marrom de uma cor só. Tirei a borda mais escura e a variação aleatória de tom entre elas. Elas ainda escurecem ao entardecer e somem aos poucos no fim da vida.
+- **Quantidade:** caiu mais ou menos pela metade. Antes eram 30 + 4 × velocidade por segundo, agora são 20 + 2 × velocidade.
+
+O tamanho está em `UpdateDirtParticles()` e a cor em `DrawDirtParticles()`, ambos em [main.cpp](src/main.cpp). O formato está no bloco `DIRT` de [shader_fragment.glsl](src/shader_fragment.glsl).
+
+===== USUÁRIO [2026-12-06 13:10:00] =====
+Bote um relogio na direita do HUD e quero qeu a noite escale com o tempo nao distancia
+
+----- CLAUDE [2026-12-06 13:10:46] -----
+O relógio está no HUD e a noite agora acelera com o tempo de partida, não com a distância. Compila sem erros, mas não abri o jogo, então a posição do relógio na tela ainda não foi conferida.
+
+**Relógio**
+- Fica no canto superior direito, no formato `m:ss` (por exemplo `1:07`), com a mesma fonte, cor e sombra da distância.
+- Para no fim de jogo e volta a zero quando você reinicia com R.
+- Desce junto com a distância quando você segura TAB, para não ficar em cima do texto informativo.
+
+**Noite escalando com o tempo**
+
+| Tempo de partida | Velocidade necessária para segurar o sol |
+|---|---|
+| 0 s | 10 un/s |
+| 60 s | 19 un/s |
+| 120 s em diante | 28 un/s (máximo) |
+
+- Entre esses pontos ela cresce de forma contínua.
+- Ficar parado ou andar devagar não segura mais a dificuldade: ela sobe de qualquer jeito.
+- Avançar continua puxando o sol de volta para leste, como antes.
+- A distância continua sendo a pontuação.
+- No texto do TAB, a linha do sol agora mostra o tempo em vez da distância.
+
+O ritmo é controlado por `SUN_RAMP_TIME` (120 s) em [main.cpp](src/main.cpp). Se a dificuldade chegar rápido ou devagar demais, é esse valor que se ajusta.
+
+===== USUÁRIO [2026-12-06 13:13:35] =====
+<ide_opened_file>The user opened the file /home/rafastephanou/Projects/ProjetoCG/TrabalhoCG/SPEC.md in the IDE. This may or may not be related to the current task.</ide_opened_file>
+Se eu seguro botao direito e viro muito rapido, o jogo crasha
+
+----- CLAUDE [2026-12-06 13:14:29] -----
+Corrigi o crash. Ele não era por velocidade, e sim pela câmera chegar ao limite de ângulo, que com o mouse rápido você atinge na hora. Compila sem erros; conferi a correção nos cálculos, mas não reproduzi no jogo.
+
+**Causa:** com o botão direito, mover o mouse rápido na vertical levava a câmera ao limite de exatamente 90°, bem em cima do pássaro. Nessa posição sobra um deslocamento lateral minúsculo, de ~0,000001. Depois de umas ~500 unidades de distância, esse valor some no arredondamento do `float`. Aí a câmera fica exatamente acima do pássaro e o cálculo da matriz da câmera gera NaN. O `dotproduct()` do `matrices.h` detecta isso e chama `exit()`, por isso o jogo fechava em vez de travar. Isso também explica por que no começo da pista não acontecia.
+
+**Correções**, em [main.cpp](src/main.cpp):
+- **Ângulo vertical:** agora vai até ±81,4° em vez de 90°. Mesmo a 20.000 unidades de distância a câmera mantém ~1,5 cm de folga lateral, então o cálculo não degenera.
+- **Zoom:** a rodinha também podia aproximar a câmera até quase zero, o que causava o mesmo crash. A distância mínima agora é 0,5.
+
+===== USUÁRIO [2026-12-06 13:15:52] =====
+Reduza a duracao do Bomb em 1,5
+
+----- CLAUDE [2026-12-06 13:16:01] -----
+A duração do Bomb agora é de **10 s**, o mesmo valor de antes do aumento. O pássaro continua crescendo 3x, e o jogo compila sem erros.
+
+Entendi "em 1,5" como dividir por 1,5 (15 ÷ 1,5 = 10). Se a ideia era tirar 1,5 segundo (ficando 13,5 s), é só mudar `BOMB_DURATION` em [main.cpp](src/main.cpp).
+
+===== USUÁRIO [2026-12-06 13:16:08] =====
+Qual duracao do amarelo?
+
+----- CLAUDE [2026-12-06 13:16:14] -----
+O amarelo nos cantos da tela dura **4 segundos**, que é o tempo do efeito do Chuck:
+
+- **De 0 a 3 s:** o amarelo fica com intensidade total, pulsando levemente.
+- **De 3 a 4 s:** vai sumindo aos poucos e desaparece junto com o fim da aceleração.
+
+Pegar outro Chuck antes do fim reinicia a contagem de 4 s.
+
+Os valores estão em [main.cpp](src/main.cpp): a duração em `CHUCK_DURATION` e o tempo do sumiço em `CHUCK_GLOW_FADE`.
+
+===== USUÁRIO [2026-12-06 13:16:47] =====
+QUero que o efeito do amarelo seja aumentar nossa velocidade base. Para testar, coloque todos os amarelos sobre o chao
+
+----- CLAUDE [2026-12-06 13:17:45] -----
+O Chuck agora aumenta a velocidade base enquanto o amarelo está na tela, e para testar deixei todos os Chucks rentes ao chão. Compila sem erros, mas não joguei para testar.
+
+**Novo efeito do Chuck**
+- A "velocidade base" é a velocidade mínima abaixo da qual o pássaro nunca fica (normalmente 3 un/s).
+- Enquanto o amarelo dura (4 s), essa mínima sobe suavemente até **20 un/s**. Leva cerca de 1 s para chegar perto disso. Então mesmo subindo morro ou planando, você não fica mais lento que essa base.
+- Isso vale no chão e no ar.
+- Substitui o empurrão que existia antes. O impulso imediato de +2 ao coletar continua.
+- Quando o efeito acaba, a base volta para 3 e a velocidade cai naturalmente, pelas subidas.
+- Pegar outro Chuck reinicia os 4 s.
+
+Entendi o aumento como temporário, durando o tempo do amarelo. Se você queria que cada Chuck aumentasse a velocidade base de forma permanente e acumulativa, é uma mudança pequena.
+
+**Chucks no chão, só para teste**
+- Com `CHUCK_ON_GROUND_TEST 1` em [main.cpp](src/main.cpp), os Chucks andam encostados no terreno, sem altura extra.
+- Eles continuam raros, aparecendo em média a cada ~140 unidades.
+- Depois do teste, troque para `0` e eles voltam para a faixa de altura normal.
+
+Para ajustar o efeito, mude `CHUCK_MIN_SPEED` (o valor da base) e `CHUCK_RAMP_RATE` (a rapidez com que a base sobe).
+
+===== USUÁRIO [2026-12-06 13:18:21] =====
+Quais sao os eeitos do chuck atualmente?
+
+----- CLAUDE [2026-12-06 13:18:25] -----
+Ao pegar um Chuck, acontecem estas coisas:
+
+1. **Impulso imediato de +2 de velocidade.** Vai para a velocidade ao longo do terreno se você está no chão, ou para a velocidade horizontal se está no ar.
+2. **Velocidade base maior por 4 segundos.** A velocidade mínima sobe suavemente de 3 até 20 un/s, chegando perto do valor em cerca de 1 s. Enquanto isso, você não fica mais lento que essa base, nem em subidas nem planando. Quando o efeito acaba, a base volta para 3 e a velocidade cai naturalmente.
+3. **Brilho amarelo nos cantos da tela** durante os 4 segundos. Ele pulsa levemente e some aos poucos no último segundo.
+4. **Som** "chuck hurt".
+
+Pegar outro Chuck enquanto o efeito está ativo reinicia os 4 segundos.
+
+Os Chucks ainda estão rentes ao chão por causa do modo de teste (`CHUCK_ON_GROUND_TEST 1` em [main.cpp](src/main.cpp)).
+
+===== USUÁRIO [2026-12-06 13:18:34] =====
+Quero que dure 8 segundos
+
+----- CLAUDE [2026-12-06 13:18:42] -----
+O efeito do Chuck agora dura **8 segundos**, e o jogo compila sem erros.
+
+- **Amarelo:** fica na tela durante os 8 s, com intensidade total nos primeiros 7 s, e some aos poucos no último segundo.
+- **Velocidade base:** fica elevada (até 20 un/s) pelos mesmos 8 s.
+
+===== USUÁRIO [2026-12-06 13:22:28] =====
+O que fazem o efeito do chuck quando a gente ta muito rapido?
+
+----- CLAUDE [2026-12-06 13:22:35] -----
+Quase nada. A velocidade base só serve de limite inferior, então se você já está acima de 20 un/s ela não muda nada.
+
+Nessa situação, o que sobra é:
+
+1. **O impulso imediato de +2.** É o único ganho direto, e pequeno perto de uma velocidade alta.
+2. **Uma rede de segurança por 8 s.** Se nesse tempo você perder velocidade, numa subida longa ou planando, não cai abaixo de 20.
+3. **O amarelo e o som,** que aparecem normalmente.
+
+Ou seja, o Chuck só faz diferença quando você está lento ou perdendo velocidade. Se quiser que ele seja útil sempre, dá para:
+- **Base relativa:** a base vira a sua velocidade no momento da coleta mais uma margem (por exemplo +5), e não um valor fixo de 20.
+- **Aceleração por cima da base:** juntar as duas coisas, o piso que segura a velocidade mais um empurrão contínuo enquanto o amarelo dura.
+
+===== USUÁRIO [2026-12-06 13:23:04] =====
+Base relativa: a base vira a sua velocidade no momento da coleta mais uma margem (por exemplo +5), e não um valor fixo de 20. quero essa. O qeu fazem os porcos?
+
+----- CLAUDE [2026-12-06 13:23:34] -----
+Pronto, a velocidade base do Chuck agora é relativa à sua velocidade na hora da coleta. Compila sem erros, mas não joguei para testar.
+
+**Como o Chuck funciona agora**
+- **Nova base:** a velocidade base passa a ser a sua velocidade no momento da coleta + 5. No chão conta a velocidade ao longo do terreno; no ar, a velocidade horizontal.
+- **Começo do efeito:** a base parte da sua velocidade atual e sobe suavemente até esse valor +5 em cerca de 1 s. Assim você sente o empurrão logo, e ele vale mesmo quando você já está muito rápido.
+- **Outro Chuck durante o efeito:** o tempo reinicia em 8 s, e a base fica com o maior valor entre a antiga e a nova.
+- **Continua igual:** o impulso imediato de +2, o amarelo nos cantos e o som.
+- **Ajuste:** a margem fica em `CHUCK_SPEED_MARGIN` (5) em [main.cpp](src/main.cpp).
+
+**O que os porcos fazem**
+
+Os porcos só dão velocidade ao serem coletados; não têm nenhum efeito especial nem duração.
+
+| | Porco pequeno | Porco grande |
+|---|---|---|
+| Frequência | Comum, ~1 a cada 25 unidades | Raro, ~1 a cada 90 unidades |
+| Balões | 1 vermelho | 3 azuis |
+| Velocidade ganha | +3 | +6 |
+| Som | pig scream | foreman pig crash |
+
+- Para coletar, basta encostar no porco ou em qualquer parte de um balão dele, corpo ou fio.
+- O ganho vai para a velocidade ao longo do terreno se você está no chão, ou para a horizontal se está no ar.
+
+===== USUÁRIO [2026-12-06 13:24:36] =====
+subsittua todos por chucks pra eu testar
+
+----- CLAUDE [2026-12-06 13:24:55] -----
+Pronto: com o modo de teste ligado, todos os coletáveis viram Chucks, rentes ao chão como os Chucks já estavam. Compila sem erros, mas não abri o jogo para conferir.
+
+- **Quantidade:** como cada tipo mantém a própria frequência, aparecem muitos Chucks. Juntos dão um a cada ~15 unidades, em média.
+- **Comportamento:** todos dão +2 de impulso, base relativa (velocidade na coleta + 5) por 8 s, o amarelo e o som do Chuck.
+- **Desligar:** em [main.cpp](src/main.cpp), volte `ALL_CHUCKS_TEST` para `0` e os porcos e o Bomb reaparecem. `CHUCK_ON_GROUND_TEST` também precisa voltar para `0` depois.
+
+===== USUÁRIO [2026-12-06 13:25:43] =====
+Ta o chuck ta muito quebrado kkk como nerfamos ele nas vleocidades mais altas?
+
+----- CLAUDE [2026-12-06 13:26:05] -----
+Já apliquei um nerf: o ganho do Chuck agora diminui conforme a sua velocidade e chega a zero em alta velocidade. Compila, mas não testei jogando.
+
+**O que deixava o Chuck quebrado:** cada Chuck somava +5 em cima da velocidade da coleta. Pegando vários em sequência, a velocidade crescia sem limite, e o modo de teste (um a cada ~15 unidades) deixa isso bem mais evidente.
+
+**O nerf:** a margem de +5 vai diminuindo em linha reta com a velocidade na coleta e zera em 40 un/s.
+
+| Velocidade na coleta | Nova base |
+|---|---|
+| 10 | 13,75 (+3,75) |
+| 20 | 22,5 (+2,5) |
+| 30 | 31,25 (+1,25) |
+| 40 ou mais | igual à velocidade, sem ganho |
+
+Acima de 40 un/s o Chuck ainda serve de "seguro": por 8 s você não perde velocidade, só não ganha. O impulso imediato de +2 continua valendo sempre.
+
+Para ajustar, use `CHUCK_NO_GAIN_SPEED` (40) e `CHUCK_SPEED_MARGIN` (5) em [main.cpp](src/main.cpp).
+
+Se ainda ficar forte, há outras formas de nerfar:
+- **Não acumular:** pegar outro Chuck durante o efeito só reinicia o tempo, sem subir a base.
+- **Teto fixo:** a base nunca passa de um valor, por exemplo 35.
+- **Base que decai:** a base vai caindo ao longo dos 8 s em vez de ficar fixa.
+
+===== USUÁRIO [2026-12-06 13:28:16] =====
+E como eh o calculo da duracao do dia?
+
+----- CLAUDE [2026-12-06 13:28:33] -----
+O dia não tem duração fixa: o tempo empurra o sol para oeste e o avanço do pássaro em +x o puxa de volta.
+
+**Posição do sol**
+
+O sol é um ângulo: 0° é o horizonte leste e 180° o oeste. O jogo começa com o sol em **60°** e acaba quando ele chega a **180°** (pôr do sol). A cada quadro:
+
+```
+ângulo += taxa(t) · Δt  −  0,015 · Δx
+```
+
+- `Δt`: tempo do quadro, em segundos.
+- `Δx`: quanto o pássaro avançou em +x nesse quadro. Andar para os lados, subir ou cair não contam.
+- **0,015 rad por unidade:** cada unidade avançada traz o sol 0,86° de volta para leste.
+- **Limite a leste:** o sol nunca volta para antes de ~34° (0,6 rad), o que limita a reserva de dia que dá para acumular.
+
+**Taxa do tempo**
+
+A taxa cresce em linha reta com o tempo de partida `t` e fica constante a partir de 120 s:
+
+```
+taxa(t) = 0,015 · (10 + 18 · min(1, t/120))   rad/s
+```
+
+Ela vai de **0,15 rad/s** em `t` = 0 até **0,42 rad/s** a partir de `t` = 120 s.
+
+**Velocidade de equilíbrio**
+
+As duas forças se anulam quando você avança em +x a `taxa / 0,015`:
+
+| Tempo de partida | Velocidade em +x que segura o sol |
+|---|---|
+| 0 s | 10 un/s |
+| 60 s | 19 un/s |
+| 120 s ou mais | 28 un/s |
+
+Acima dessa velocidade o sol volta para leste; abaixo, ele avança para oeste.
+
+**Exemplos**
+- **Parado desde o início:** o sol leva ~12,7 s para se pôr, com a taxa já subindo nesse tempo.
+- **Dificuldade máxima, parado, com a reserva cheia (~34°):** (π − 0,6) / 0,42 ≈ **6 s** até anoitecer.
+- **A 25 un/s com a taxa no máximo:** o sol avança 0,42 − 0,375 = 0,045 rad/s. Mesmo com a reserva cheia, isso dá ~56 s até o pôr do sol.
+
+A barra "LESTE |…| OESTE" na parte de baixo da tela mostra esse ângulo, e "Dia restante" é a porcentagem de 0° a 180° que ainda falta.
+
+O código está em `UpdateSun()` e `SunTimeRate()` em [main.cpp](src/main.cpp), com as constantes `SUN_*`.
+
+===== USUÁRIO [2026-12-06 13:28:59] =====
+Perfeito. Resete os chucks pra normalidade e tire as flags do codigo. Agora quero um resumo de tudo que a gente implementou hoje e ficou no jogo
+
+----- CLAUDE [2026-12-06 13:29:23] -----
+Os Chucks voltaram ao normal, na mesma faixa de altura dos outros coletáveis e com a raridade de antes (~1 a cada 140 unidades). As duas flags de teste saíram do código e o jogo compila sem erros. Nada de hoje foi commitado ainda.
+
+## Resumo do que ficou no jogo hoje
+
+**HUD e texto**
+- Tirei os triângulos do canto da tela.
+- A distância aparece no topo, no centro, com a fonte Feast of Flesh, maior, em amarelo-alaranjado e com sombra preta.
+- Novo relógio no canto superior direito, no formato `m:ss`, com o mesmo estilo. Ele para no fim de jogo e zera ao reiniciar.
+
+**Mundo**
+- **Oceano** embaixo da faixa, com ondas animadas e brilho no estilo cartoon. Cair nele acaba o jogo com a mensagem "Tomou banho".
+- **Paredes de terra marrom** com camadas nas duas bordas da faixa. Elas descem até abaixo do oceano e têm colisão lateral.
+- **Terreno cartoon**: cores chapadas, manchas de grama mais escura, terra exposta nas encostas íngremes e neve só nos picos mais altos. As sombras do terreno ficaram mais suaves.
+- Tirei o coelho do início da pista.
+
+**Coletáveis**
+- Todos voam na mesma faixa de altura; a diferença entre eles é só a raridade (porco pequeno ~25, porco grande ~90, Chuck ~140, Bomb ~170 unidades).
+- O fio do balão agora conta como acerto, com a mesma largura do balão.
+- Os porcos pequenos estavam virados para trás; corrigi.
+- **Chuck** (novo):
+  - dá +2 de velocidade na hora;
+  - por 8 s, a velocidade base vira a sua velocidade na coleta + uma margem. A margem é +5 em baixa velocidade e cai até zero em 40 un/s;
+  - durante o efeito, os cantos da tela ficam com um amarelo que pulsa.
+- **Bomb** (novo): o pássaro fica 3x maior por 10 s, e a área de colisão cresce junto.
+
+**Efeitos**
+- Partículas pequenas de terra saem de trás do pássaro quando você dá dash no chão.
+
+**Áudio** (novo, com a biblioteca miniaudio)
+- Cada coletável tem seu som: pig scream, foreman pig crash, chuck hurt e bomb explode.
+- A música de fundo é o tema de Bad Piggies, em loop. Ela toca entre 0,5x e 1x da velocidade original de acordo com a velocidade do pássaro, sem mudar o tom nem o volume.
+
+**Dificuldade**
+- O sol avança cada vez mais rápido com o **tempo de partida**, não mais com a distância. A velocidade necessária para segurá-lo vai de 10 a 28 un/s em 120 s.
+- O sol não volta para antes de ~34°, o que limita a reserva de dia que dá para acumular.
+
+**Correções**
+- O jogo fechava sozinho ao virar a câmera rápido com o botão direito, ou ao dar zoom até o fim. Limitei o ângulo vertical a ~81° e a distância mínima da câmera a 0,5.
+
+**Arquivos novos**
+- `src/audio.cpp`
+- `include/miniaudio.h` e `include/stb_truetype.h`
+- `data/sounds/` (4 efeitos e a música)
+- `data/feast_of_flesh.ttf`
+- os modelos e texturas do Chuck, do Bomb e do balão
+
+Os créditos de todos estão em `data/FONTES.txt`, e o `CMakeLists.txt` e o `Makefile.macOS` foram atualizados.
+
+Se quiser, posso fazer o commit.
+
+===== USUÁRIO [2026-12-06 13:30:08] =====
+Agora divida em o que estava especificado no relatorio e o que eh extra e o que faltou, se tiver
+
+----- CLAUDE [2026-12-06 13:30:42] -----
+A divisão abaixo usa o SPEC.md, que é onde está a especificação; o Relatorio.md só tem anotações sobre o terreno e a física.
+
+## Previsto no SPEC
+- **Partículas de terra no dash no chão.** O SPEC promete "partículas que surgem no atrito do 'dive' com o solo".
+- **Não cair do mapa.** A descrição fala em coletar itens "sem cair do mapa"; o oceano e as paredes das bordas concretizam isso, e cair na água acaba o jogo.
+- **O sol escalando com o tempo.** O SPEC diz que é preciso "viajar uma certa distância por períodos de tempo" para o sol não se pôr, e agora a dificuldade cresce com o tempo de partida.
+- **Visual cartoon do terreno**, ligado à ideia de replicar o visual de Haste. As sombras do terreno ficaram mais suaves, mas o toon shading e o shadow mapping já existiam antes de hoje.
+- **Testes de intersecção com coletáveis.** O fio do balão passou a contar como acerto.
+- **Texturas nos coletáveis.** O Chuck e o Bomb usam texturas de imagem, como o SPEC pede para personagem e coletáveis.
+- **Correção de crash na câmera livre**, que é a câmera secundária prevista no SPEC.
+
+## Extra (não estava no SPEC)
+- Áudio completo:
+  - sons diferentes por coletável;
+  - música em loop que varia de velocidade sem mudar o tom.
+- Os power-ups do Chuck (velocidade base relativa e amarelo nos cantos) e do Bomb (pássaro 3x maior).
+- A fonte Feast of Flesh no HUD e o relógio.
+- Ondas animadas e brilho no oceano, camadas de terra nas paredes, neve nos picos e manchas de grama.
+  - O SPEC dizia até que variações na textura do terreno **não** seriam feitas. É um extra, não um problema.
+- Todos os coletáveis na mesma faixa de altura e a correção dos porcos virados para trás.
+- A remoção do coelho, que era só limpeza.
+
+## O que faltou ou está em risco
+1. **Pontuação por itens.** O SPEC diz "coletar o maior número de itens para acumular pontos". Hoje a pontuação é só a distância e não existe contador de itens. É o item mais claro que falta.
+2. **Partículas ao cair no chão.** Em Testes de intersecção, o SPEC fala em detectar "quedas que deve levantar partículas". Hoje as partículas só saem no dash, não na aterrissagem. É fácil de adicionar com o mesmo sistema.
+3. **Texturas em todos os objetos.** O requisito é textura de imagem em todos os objetos.
+   - **Sem nenhuma imagem:** o oceano e as paredes são procedurais, e os balões têm cor sólida.
+   - **Imagem só de leve:** o terreno ainda usa a textura de imagem, mas só como granulado fraco (peso 0,15).
+   - Isso pode ser questionado na avaliação. Vale aplicar uma textura de imagem, mesmo que sutil, nas paredes, no oceano e nos balões.
+4. **README.** O SPEC exige que a funcionalidade extra (sombras do sol) seja documentada no README.md, e hoje o README só tem instruções de compilação.
+
+Se quiser, começo pelos itens 1 e 2, que são os que o SPEC cita textualmente.
+
+===== USUÁRIO [2026-12-06 13:33:02] =====
+QUero que toda aterrisagem levante particulas. DEpois quero discutir sobre toon shading, shading e texturas. O que usamos/
+
+----- CLAUDE [2026-12-06 13:33:58] -----
+Toda aterrissagem agora levanta terra. O código compila, mas não rodei o jogo para ver o efeito.
+
+## Partículas de pouso
+- **Como sai:** a cada pouso, a terra sai em anel em volta do ponto de contato, para todos os lados, e herda parte da velocidade do pássaro.
+- **Quanto sai:** 8 partículas mais 2 por unidade/s de velocidade de impacto (a parte da velocidade contra o chão), até 60.
+  - Pousar alinhado numa descida levanta pouca terra.
+  - Cair de frente numa subida levanta uma nuvem.
+  - A força do espalhamento também cresce com o impacto.
+- Usa as mesmas partículas do dash, com mesmo tamanho, cor e física. O código está em `EmitLandingDust()` em [main.cpp](src/main.cpp).
+- **Pulinhos:** "toda aterrissagem" inclui os pulinhos curtos sobre lombadas, que soltam pelo menos 8 partículas cada. Se ficar poluído, dá para exigir um impacto mínimo.
+
+## O que usamos hoje para iluminar
+
+**Shading:** a iluminação inteira é calculada por pixel, no fragment shader. O vertex shader só transforma posições e normais, e a normal é interpolada entre os vértices. Isso é shading de Phong. Não há nenhum objeto com Gouraud (iluminação calculada por vértice).
+
+**Modelo de iluminação** ([shader_fragment.glsl](src/shader_fragment.glsl)):
+- **Lambert quantizado (toon):** o termo `n·l`, já multiplicado pela sombra, vira 3 faixas de brilho, com a transição suavizada em cerca de 1 pixel.
+  - Objetos: limiares 0,2 e 0,6, faixas 0,25, 0,55 e 1,0.
+  - Terreno: faixas mais claras (0,42 e 0,68) e transição um pouco mais larga, por isso as sombras dele parecem mais suaves.
+- **Luz ambiente:** a cor do céu × 0,3, por isso as sombras ficam azuladas de dia e arroxeadas no fim da tarde.
+- **Sombras:** shadow mapping com PCF.
+- **Blinn-Phong:** só no oceano, como brilho especular em degrau (o reflexo do sol nas ondas).
+- **Neblina** horizontal e **correção gamma** no final.
+
+## Texturas por objeto
+
+| Objeto | Cor vem de |
+|---|---|
+| Red, porco pequeno, porco grande, Chuck, Bomb | Textura de imagem com UV do OBJ |
+| Terreno | Cores procedurais (grama, terra, neve); a imagem de rocha entra só como granulado, com peso 0,15 |
+| Paredes | Camadas procedurais, sem imagem |
+| Oceano | Cor fixa, com ondas que alteram a normal; sem imagem |
+| Balões | Cor sólida |
+| Sol, partículas, Zs, brilho do Chuck | Procedurais ou cor sólida, sem iluminação real |
+
+A textura `red_brick` ainda é carregada, mas ninguém mais usa desde que o coelho saiu.
+
+## Pontos para a discussão
+1. **Gouraud.** Pelo que lembro do enunciado padrão da disciplina, é preciso ter pelo menos um objeto com interpolação de Gouraud, além de Phong. Hoje não temos nenhum. Vale conferir no Moodle. Se for exigido, os balões são um bom candidato: são lisos e de cor sólida, então Gouraud fica bonito neles.
+2. **Blinn-Phong** existe só no oceano. Se o enunciado pedir esse modelo explicitamente, é bom ele aparecer em mais lugares, por exemplo um brilho nos balões.
+3. **Textura de imagem em todos os objetos.** Paredes, oceano e balões não usam imagem nenhuma, e o terreno usa só de leve.
+
+Por onde você quer começar?
+
+===== USUÁRIO [2026-12-06 13:34:55] =====
+<ide_selection>The user selected the lines 110 to 110 from /home/rafastephanou/Projects/ProjetoCG/TrabalhoCG/SPEC.md:
+luz direcional de intensidade e cor variável e shadow mapping com PCF (para suavizar a sombra)
+
+This may or may not be related to the current task.</ide_selection>
+usamos luz direcional de intensidade e cor variável e shadow mapping com PCF (para suavizar a sombra?
+
+----- CLAUDE [2026-12-06 13:35:10] -----
+Sim, as três coisas estão no código:
+
+1. **Luz direcional.** Ela vem do sol, numa direção só para a cena toda (não há luz pontual). A direção acompanha o ângulo do sol, com uma pequena inclinação para +z, e é calculada em `SunDirection()` em [main.cpp](src/main.cpp).
+
+2. **Cor e intensidade variáveis.** As duas dependem da altura do sol, em `SunColors()` em [main.cpp](src/main.cpp):
+   - **Cor:** vai de laranja (1,0; 0,45; 0,15), com o sol no horizonte, até branco, a partir de ~30° de altura.
+   - **Intensidade:** vai de 0 a 1, mas só nos ~6° mais próximos do horizonte. No resto do dia fica fixa em 1, então na prática ela só muda perto do pôr do sol, quando a cena escurece até o fim do jogo.
+   - **Céu:** a cor do céu, que também é a luz ambiente, muda junto: laranja no horizonte, claro ao meio-dia, roxo-escuro no fim.
+
+3. **Shadow mapping com PCF.** Está em `ShadowFactor()` em [shader_fragment.glsl](src/shader_fragment.glsl):
+   - **Shadow map:** 2048×2048, renderizado a partir do sol.
+   - **PCF:** cada fragmento consulta 5×5 = 25 texels vizinhos e tira a média, o que dá a borda suave da sombra.
+   - **Bias:** depende do ângulo da luz, para evitar "shadow acne" (manchas de autossombra na superfície).
+   - **Borda do mapa:** a sombra some aos poucos perto do limite da área coberta, em vez de ser cortada de repente.
+
+Esse item do SPEC está cumprido. Se você quiser que a intensidade varie de forma mais visível ao longo do dia, dá para fazer ela crescer até o meio-dia, por exemplo de 0,6 a 1,0. Hoje ela fica quase sempre em 1.
+
+===== USUÁRIO [2026-12-06 13:41:01] =====
+<ide_opened_file>The user opened the file /home/rafastephanou/Projects/ProjetoCG/TrabalhoCG/Relatorio.md in the IDE. This may or may not be related to the current task.</ide_opened_file>
+Tire as ondas do oceano
+
+----- CLAUDE [2026-12-06 13:41:29] -----
+Tirei as ondas: o oceano agora é um plano liso, de cor azul uniforme e sem animação. Compila, mas o shader só é compilado quando o jogo abre, e não rodei o jogo para ver o resultado.
+
+- **Brilho especular:** mantive o brilho do sol na água, que é o único lugar onde usamos Blinn-Phong. Com a água lisa, em vez de várias manchinhas nas ondas, deve aparecer uma única mancha branca de reflexo do sol, numa posição que muda com o ângulo da câmera e do sol. Se ficar grande ou estranha, dá para diminuir ou tirar.
+- **Variável `time`:** continua existindo, porque ainda é usada no pulso do amarelo do Chuck.
+- **Arquivos:** a mudança está no bloco `OCEAN` em [shader_fragment.glsl](src/shader_fragment.glsl). Em [main.cpp](src/main.cpp) só limpei os comentários e o envio do tempo, que o oceano não usa mais.
+
+===== USUÁRIO [2026-12-06 13:42:09] =====
+<ide_selection>The user selected the lines 3 to 27 from /home/rafastephanou/Projects/ProjetoCG/TrabalhoCG/Relatorio.md:
+### Geração de terreno: 
+Nosso terreno é gerado com superfícies de bézier bicúbicas. 
+Em vez de 4 pontos de controles, temos 16, dos quais 4 são nós.
+Os pontos cobrem um quadrado no chao, gerando um retalho.
+Um retalho está para uma superfície assim como um segmento está para uma curva.
+
+![alt text](image-1.png)
+
+Visto de cima, o chão fica dividido num tabuleiro de pathces.
+Cada nó recebe uma altura aleatória dentro do faixa possível e acontece gera a altura dos pontos de controle mais próximos somando sua inclinação/3 (pois é cúbica).
+
+
+Contudo, surge o problema de quinas ENTRE diferentes retalhoes.
+Solucao:  
+    O código do cálculo de altura gera o terreno ponto a ponto, lendo os pontos correspondentes ao retalho do ponto escolhido junto dos nodos em volta desse retalho.
+
+![alt text](image-2.png)
+    
+    Ex: Para suavizar a emenda quentre os patches os quais N12 pertence:
+
+    1:  Calculamos a inclinação do nó N12 Dx(N12), que divide os dois retalhoes, usando a altura dos Nos adjecentes horizontalmentes N02 e N22.
+    2: Somamos ou subtraímos Dx(N12)/3 aos pontos de controle adjecentes horizontalmente à N12.
+    
+    A mesma fórmula se aplica aos pontos de controle verticalmente adjecentes e diagonais aos nodos, que dependem de ambas derivadas em relação a X e Z.
+    Dessa forma, a altura dos pontos de controle entre retalhoes ficam alinhadas, tornando as emendas suaves. 
+
+
+This may or may not be related to the current task.</ide_selection>
+
+
+<pasted_content id="e3c4">
+### Geração de terreno: 
+Nosso terreno é gerado com superfícies de bézier bicúbicas. 
+Em vez de 4 pontos de controles, temos 16, dos quais 4 são nós.
+Os pontos cobrem um quadrado no chao, gerando um retalho.
+Um retalho está para uma superfície assim como um segmento está para uma curva.
+
+![alt text](image-1.png)
+
+Visto de cima, o chão fica dividido num tabuleiro de pathces.
+Cada nó recebe uma altura aleatória dentro do faixa possível e acontece gera a altura dos pontos de controle mais próximos somando sua inclinação/3 (pois é cúbica).
+
+
+Contudo, surge o problema de quinas ENTRE diferentes retalhoes.
+Solucao:  
+    O código do cálculo de altura gera o terreno ponto a ponto, lendo os pontos correspondentes ao retalho do ponto escolhido junto dos nodos em volta desse retalho.
+
+![alt text](image-2.png)
+    
+    Ex: Para suavizar a emenda quentre os patches os quais N12 pertence:
+
+    1:  Calculamos a inclinação do nó N12 Dx(N12), que divide os dois retalhoes, usando a altura dos Nos adjecentes horizontalmentes N02 e N22.
+    2: Somamos ou subtraímos Dx(N12)/3 aos pontos de controle adjecentes horizontalmente à N12.
+    
+    A mesma fórmula se aplica aos pontos de controle verticalmente adjecentes e diagonais aos nodos, que dependem de ambas derivadas em relação a X e Z.
+    Dessa forma, a altura dos pontos de controle entre retalhoes ficam alinhadas, tornando as emendas suaves.
+</pasted_content id="e3c4">
+
+ 
+ o que mais boto eu geracao de terreno? Falta algo? ME de a ideia que boto conforme meu entendimento
+
+----- CLAUDE [2026-12-06 13:42:39] -----
+Seu texto cobre bem a ideia central (retalhos bicúbicos, nós com altura aleatória, emenda suave pela inclinação). Comparando com o que o [terrain.cpp](src/terrain.cpp) realmente faz, faltam estes pontos, mais ou menos em ordem de importância:
+
+**1. O terreno é a soma de várias camadas.** Não é uma superfície só, são 4 superfícies de Bézier somadas, cada uma com retalhos de tamanho diferente:
+- retalhos de 40 unidades: variações largas, trechos mais altos e mais baixos;
+- retalhos de 16: os morros e rampas;
+- retalhos de 7: ondulações pequenas por cima;
+- retalhos de 11: montanhas. Só ~12% dos nós ganham uma altura grande e o resto fica em 0, o que dá picos isolados.
+
+Cada camada tem a grade girada num ângulo diferente, para os morros não ficarem alinhados com os eixos nem entre si.
+
+**2. O "aleatório" é determinístico.** A altura de um nó vem de uma função de hash dos índices (i, j) do nó, da semente e da camada. A mesma posição sempre gera a mesma altura, então dá para gerar qualquer pedaço do terreno a qualquer momento sem criar emendas. Ao reiniciar com R, a semente muda e o terreno é outro.
+
+**3. Detalhes da emenda que você pode completar:**
+- A inclinação no nó é uma diferença central: (altura do vizinho da frente − altura do vizinho de trás) / 2.
+- O ponto de controle diagonal soma as duas inclinações, Dx/3 + Dz/3.
+- O nome do resultado é **continuidade C1**: dois retalhos vizinhos compartilham a altura e a derivada na borda, então não sobra quina.
+
+**4. Normais calculadas pela derivada.** A mesma fórmula de Bézier, com as derivadas dos polinômios de Bernstein, dá a altura e as derivadas dh/dx e dh/dz de forma exata. A normal sai delas: n = (−dh/dx, 1, −dh/dz), normalizada. Ela é usada na iluminação e na física (inclinação, aterrissagem).
+
+**5. Colisão usa a superfície exata, não os triângulos.** A física chama a mesma função de altura que gera a malha. Isso liga com o que você já escreveu no relatório sobre gravidade e movimento.
+
+**6. Terreno infinito com chunks.**
+- O terreno é uma faixa de 48 unidades de largura em z, infinita em x.
+- Na GPU existem só 10 pedaços (chunks) de 16 unidades, 4 atrás do jogador e 6 à frente.
+- Quando o jogador avança, o chunk que ficou para trás é recalculado na frente e reenviado para a GPU.
+- A neblina esconde o ponto onde o terreno acaba.
+
+**7. A malha.** Cada chunk é uma grade de 32 × 96 quadrados, ou seja, 2 triângulos por quadrado. As coordenadas de textura vêm da posição no mundo, com a textura se repetindo.
+
+**8. Bordas.** Embaixo das duas bordas da faixa ficam paredes verticais de terra, que descem até abaixo do oceano.
+
+Os itens 1, 2 e 6 são os mais importantes de acrescentar: eles explicam por que o terreno é variado, por que não tem emendas e como ele é infinito.
+
+Pequenas correções no texto atual: "pathces", "retalhoes", "quentre" e "adjecentes". A frase "acontece gera a altura dos pontos de controle" também ficou truncada.
+
+===== USUÁRIO [2026-12-06 13:54:39] =====
+<ide_selection>The user selected the lines 32 to 47 from /home/rafastephanou/Projects/ProjetoCG/TrabalhoCG/Relatorio.md:
+O jogador tem dois estados: Com dive ou sem dive.
+Dar dive aumenta o multiplicador gravitacional, enquanto não ter dive diminui.
+
+Calculamos a inclinação do terreno pra onde o jogador aponta, com a fórmula -gravity * slope / sin(slope), o que gera ganho na descida e perda na subida. Como a inclinação é relativa a onde estamos apontando, andar de lado em uma ladeira pode ser plano.
+Quando o jogador dá o dive, os efeitos de subida e descida ficam mais intensos devido ao multiplicador gravitacional.
+
+Existe um piso de velocidade para garantir que o jogador nunca fique parado.
+
+Voo: velocidade é decomposta em velocidade horizontal, que é constante, e velocidade vertical, que decai pela gravidade.
+
+Para dar a impressão de voo, existe a variável lift (planagem do pássaro), que reduz a força gravitacional conforme a velocidade de voo. Dar dive no ar anula a sustentação e aplica o multiplicador gravitacional.
+
+Decolagem: No chão, a cada frame, o código testa: "se o pássaro estivesse solto, sujeito só à gravidade, ele ainda estaria tocando no terreno?" Se não, o pássaro entra em estado de voo. 
+
+Aterrizagem: A velocidade é dividida entre a parte paralela à inclinação do terreno, que é mantida, e a parte perpendicular a ele, que é descartada. Isso resulta em uma redução de velocidade proporcional à inclinação do terreno em que o pássaro aterrizou.
+
+
+
+This may or may not be related to the current task.</ide_selection>
+
+
+<pasted_content id="e3c4">
+O jogador tem dois estados: Com dive ou sem dive.
+Dar dive aumenta o multiplicador gravitacional, enquanto não ter dive diminui.
+
+Calculamos a inclinação do terreno pra onde o jogador aponta, com a fórmula -gravity * slope / sin(slope), o que gera ganho na descida e perda na subida. Como a inclinação é relativa a onde estamos apontando, andar de lado em uma ladeira pode ser plano.
+Quando o jogador dá o dive, os efeitos de subida e descida ficam mais intensos devido ao multiplicador gravitacional.
+
+Existe um piso de velocidade para garantir que o jogador nunca fique parado.
+
+Voo: velocidade é decomposta em velocidade horizontal, que é constante, e velocidade vertical, que decai pela gravidade.
+
+Para dar a impressão de voo, existe a variável lift (planagem do pássaro), que reduz a força gravitacional conforme a velocidade de voo. Dar dive no ar anula a sustentação e aplica o multiplicador gravitacional.
+
+Decolagem: No chão, a cada frame, o código testa: "se o pássaro estivesse solto, sujeito só à gravidade, ele ainda estaria tocando no terreno?" Se não, o pássaro entra em estado de voo. 
+
+Aterrizagem: A velocidade é dividida entre a parte paralela à inclinação do terreno, que é mantida, e a parte perpendicular a ele, que é descartada. Isso resulta em uma redução de velocidade proporcional à inclinação do terreno em que o pássaro aterrizou.
+</pasted_content id="e3c4">
+
+ e aqui ta tranquilo:
+
+----- CLAUDE [2026-12-06 13:54:57] -----
+Está quase todo certo, mas tem uma fórmula errada e alguns detalhes imprecisos.
+
+**Precisa corrigir**
+
+1. **A fórmula da gravidade no chão.** O código não faz `-gravity * slope / sin(slope)`. Ele faz:
+   ```
+   aceleração = -gravity · slope / √(1 + slope²)
+   ```
+   O `slope` é a derivada do terreno na direção do rumo, ou seja, a tangente do ângulo da ladeira. E `slope / √(1 + slope²)` é exatamente o seno desse ângulo. Então a ideia é a do plano inclinado da física, **a = −g · sen(θ)**. Escreva assim, que fica até mais simples de explicar.
+
+2. **A aterrissagem não depende só da inclinação do terreno.** O que importa é o ângulo entre a trajetória do pássaro e o chão:
+   - pousar alinhado com uma descida mantém quase toda a velocidade;
+   - cair de frente numa subida perde quase tudo.
+
+   Um mesmo terreno pode dar perda pequena ou grande, dependendo de como você chega.
+
+**Detalhes que valem acrescentar**
+
+- **Valores do dive:** com dive a gravidade é multiplicada por 1,5; sem dive, por 0,45.
+- **Sustentação (lift):**
+  - vale 0,022 × (velocidade horizontal)²;
+  - tem um limite de 80% da gravidade, então o pássaro sempre cai um pouco;
+  - só age enquanto ele está **descendo**: na subida do voo a gravidade age inteira.
+- **Decolagem:** além do teste do "se estivesse solto, ainda tocaria o chão?", ela exige embalo, ou seja, velocidade pelo menos 0,5 acima do piso. Sem isso, o pássaro na velocidade mínima ficaria pulando em toda lombada. Sair pela borda da faixa também o coloca em queda.
+- **Piso de velocidade:** é 3 un/s, e o Chuck eleva esse piso temporariamente. Se você for descrever os power-ups, a ligação entra aqui.
+- **Direção:** o mouse controla o rumo, limitado a ±60°, então o pássaro sempre avança em +x. Isso explica por que "andar de lado" nunca vira andar para trás.
+- **Δt:** todo o movimento é multiplicado pelo tempo do quadro. Como o SPEC pede animações baseadas em Δt, vale uma frase dizendo isso.
+
+O resto, como os dois estados, a inclinação relativa ao rumo, o voo com velocidade horizontal constante e a parte perpendicular descartada no pouso, está correto.
+
+===== USUÁRIO [2026-12-06 13:57:44] =====
+<ide_selection>The user selected the lines 45 to 46 from /home/rafastephanou/Projects/ProjetoCG/TrabalhoCG/Relatorio.md:
+
+Aterrizagem: A velocidade é dividida entre a parte paralela à inclinação do terreno, que é mantida, e a parte perpendicular a ele, que é descartada. Isso resulta em uma redução de velocidade proporcional a relação entre a orientação do pássaro e a inclinação do terreno em que o pássaro aterrizou.
+
+This may or may not be related to the current task.</ide_selection>
+Aterrizagem: A velocidade é dividida entre a parte paralela à inclinação do terreno, que é mantida, e a parte perpendicular a ele, que é descartada. Isso resulta em uma redução de velocidade proporcional a relação entre a orientação do pássaro e a inclinação do terreno em que o pássaro aterrizou.:
+
+----- CLAUDE [2026-12-06 13:57:50] -----
+Está quase certo. Faltam só dois ajustes de precisão:
+
+1. **"Orientação do pássaro" → "direção da velocidade" (ou "trajetória").** O que conta é para onde o pássaro está se movendo no momento do pouso, não para onde o modelo está virado. Os dois costumam coincidir, mas a conta usa o vetor velocidade.
+
+2. **"Proporcional" não é exato.** A parte mantida é a projeção da velocidade na direção do terreno, então ela depende do **cosseno do ângulo** entre a trajetória e o chão:
+   - se a trajetória é quase paralela ao chão (ângulo próximo de 0°), mantém quase tudo;
+   - se ela bate de frente com o chão (ângulo próximo de 90°), perde quase tudo.
+
+   Você pode escrever "a velocidade mantida é a velocidade × cos(ângulo entre a trajetória e o terreno)" ou, mais informal, "quanto mais alinhada com o terreno a trajetória, menos velocidade se perde".
+
+Aproveite para corrigir "aterrizagem"/"aterrizou" para "aterrissagem"/"aterrissou".
+
+===== USUÁRIO [2026-12-06 13:58:47] =====
+<ide_selection>The user selected the lines 46 to 46 from /home/rafastephanou/Projects/ProjetoCG/TrabalhoCG/Relatorio.md:
+Aterrissagem: A velocidade é dividida entre a parte paralela à inclinação do terreno, que é mantida, e a parte perpendicular a ele, que é descartada.
+
+This may or may not be related to the current task.</ide_selection>
+Aterrissagem: A velocidade é dividida entre a parte paralela à inclinação do terreno, que é mantida, e a parte perpendicular a ele, que é descartada. explqkue isso
+
+----- CLAUDE [2026-12-06 13:58:57] -----
+No momento do pouso, o pássaro tem um vetor velocidade **v** (horizontal + vertical). O chão, nesse ponto, tem uma direção "ao longo da ladeira" (a **tangente t**, um vetor unitário) e uma direção "para fora do chão" (a **normal n**, perpendicular a ele). Qualquer vetor pode ser escrito como uma soma de um pedaço em cada uma dessas direções:
+
+```
+v = (parte paralela, ao longo de t) + (parte perpendicular, ao longo de n)
+```
+
+```
+            v (pássaro caindo)
+             \
+              \        parte perpendicular: "bate" no chão → descartada
+               \       ↓
+    ────────────●─────────→  t   parte paralela: "desliza" → mantida
+             chão
+```
+
+**Por que cada parte tem esse destino:**
+- **Parte paralela:** é o movimento "deslizando" na ladeira. Nada no chão impede isso, então ela vira a velocidade do pássaro no chão.
+- **Parte perpendicular:** é o movimento "contra o chão". O chão não deixa o pássaro atravessá-lo, então ela é absorvida no impacto, como numa colisão sem quique. É essa parte que agora também decide quanta terra sobe.
+
+**Como se calcula:** a parte paralela é o produto escalar da velocidade com a tangente, `v · t` = |v| · cos(ângulo entre v e t). No código, em `UpdatePlayerInAir()` em [main.cpp](src/main.cpp):
+
+```cpp
+float v_along = (g_PlayerVH + g_PlayerVY*slope) / len;   // v · t
+```
+
+Aqui `t = (1, slope)/len` no plano do movimento, com `len = √(1 + slope²)`. O resultado vira a nova velocidade no chão.
+
+**Exemplos com velocidade 20:**
+- **Caindo a 30° numa descida de 30°:** o ângulo entre os dois é 0°, cos = 1, e você mantém **20**. Pouso perfeito.
+- **Caindo a 30° num chão plano:** o ângulo é 30°, cos ≈ 0,87, e você mantém **~17**.
+- **Caindo a 30° numa subida de 30°:** o ângulo é 60°, cos = 0,5, e você mantém **10**.
+
+É isso que recompensa pousar "encaixado" na descida, que é a mecânica central de Tiny Wings.
+
+===== USUÁRIO [2026-12-06 13:59:44] =====
+<ide_opened_file>The user opened the file /home/rafastephanou/Projects/ProjetoCG/TrabalhoCG/Relatorio.md in the IDE. This may or may not be related to the current task.</ide_opened_file>
+Quais secoes tu recomenda adicionar no relatorio:
+
+----- CLAUDE [2026-12-06 13:59:58] -----
+Sugiro organizar o relatório pelos requisitos do SPEC, já que é com eles que a avaliação vai comparar, e depois pelos sistemas do jogo. Hoje você tem **Geração de terreno** e **Gravidade e movimento**.
+
+## Requisitos do SPEC (os mais importantes)
+1. **Malhas complexas.** Os modelos OBJ (Red, porcos, Chuck, Bomb, balão) e a malha do terreno gerada em chunks.
+2. **Transformações controladas pelo usuário.** O rumo do pássaro pelo mouse, o dive, e a matriz de modelagem montada a partir dos vetores forward/up.
+3. **Câmeras.** A terceira pessoa que segue o pássaro, a câmera livre com o botão direito, e o FOV que aumenta com a velocidade.
+4. **Instâncias.** Os mesmos modelos desenhados várias vezes com matrizes de modelagem diferentes: coletáveis, balões, partículas.
+5. **Testes de intersecção.**
+   - esfera × terreno;
+   - segmento × esfera, no teste que segue o caminho percorrido no quadro para não "atravessar" coletáveis em alta velocidade;
+   - segmento × cápsula, no balão com o fio;
+   - pássaro × paredes.
+6. **Iluminação.** Lambert quantizado (toon), luz ambiente vinda do céu e Blinn-Phong no oceano.
+7. **Texturas.** Quais objetos usam imagem e com que coordenadas: UV do OBJ, ou posição no mundo no terreno.
+8. **Curva de Bézier cúbica.** O movimento de vai e volta dos coletáveis, e a garantia de que a curva não entra no terreno (fecho convexo e elevação dos pontos de controle).
+9. **Animações com Δt.** Quais movimentos são baseados no tempo e a subdivisão do passo de física.
+10. **Funcionalidade extra: sombras.** Shadow map, PCF e bias. O SPEC exige que isso também esteja documentado no README.
+
+## Sistemas do jogo
+11. **Ciclo do sol.** A fórmula do ângulo, a dificuldade crescendo com o tempo e a velocidade de equilíbrio. A explicação que te dei antes serve de base.
+12. **Coletáveis e power-ups.** Raridade, os efeitos do Chuck e do Bomb, e o nerf com retornos decrescentes.
+13. **Partículas.** No dash e na aterrissagem, desenhadas como billboards.
+14. **Áudio.** Efeitos, música e o time-stretch, que muda a velocidade sem mudar o tom.
+
+## O que o enunciado costuma exigir no README final
+Pelo que lembro do enunciado padrão da disciplina; confira no Moodle:
+
+15. **Contribuição de cada integrante.**
+16. **Uso de IA.** Se foi usada, onde, e uma análise crítica de quando ajudou e quando atrapalhou. Como vocês usaram bastante, essa seção tem peso.
+17. **Imagens do jogo.** Capturas mostrando o resultado.
+18. **Manual de uso.** Controles: mouse para o rumo, botão esquerdo para o dive, botão direito para a câmera livre, rodinha para o zoom, R para reiniciar, TAB para as informações.
+19. **Como compilar e executar.** Já existe no README.
+
+## Por onde começar
+Comece pelos itens 5, 8 e 10: são requisitos com conteúdo técnico próprio que ainda não estão escritos. Depois o 11, que é o coração do jogo.
+
+===== USUÁRIO [2026-12-06 14:04:16] =====
+<ide_selection>The user selected the lines 47 to 56 from /home/rafastephanou/Projects/ProjetoCG/TrabalhoCG/Relatorio.md:
+
+### Malhas e Texturas:
+
+### Transformações do Usuário:
+
+
+### Coletáveis, Animações e Testes de Intersecção:
+
+### Iluminação e funcionalidades extras: 
+
+
+
+This may or may not be related to the current task.</ide_selection>
+
+
+<pasted_content id="e3c4">
+### Malhas e Texturas:
+
+### Transformações do Usuário:
+
+
+### Coletáveis, Animações e Testes de Intersecção:
+
+### Iluminação e funcionalidades extras:
+</pasted_content id="e3c4">
+
+ 
+ o que acha desta divisao pro resto:
+
+----- CLAUDE [2026-12-06 14:04:29] -----
+A divisão está boa, mas eu faria alguns ajustes.
+
+**Falta uma seção**
+- **Câmeras.** É requisito do SPEC e não aparece em nenhuma seção. Como as duas câmeras são controladas pelo mouse, cabem bem junto com as transformações: **"Controles do Usuário: Transformações e Câmeras"**.
+
+**Ajustes nas seções que você criou**
+- **Coletáveis, Animações e Testes de Intersecção:** está cobrindo 4 requisitos (instâncias, Bézier, Δt e intersecção). Isso funciona, mas deixe esses nomes explícitos em subtítulos ou em negrito, para o avaliador achar cada um.
+  - Os testes de intersecção não são só com coletáveis. Inclua também pássaro × terreno, paredes e oceano. Talvez o terreno caiba melhor como subseção curta no fim de "Gravidade e Movimento".
+  - O Δt também vale para o movimento do pássaro, não só para a animação dos coletáveis. Basta uma frase lembrando disso.
+- **Iluminação e funcionalidades extras:** cuidado com o plural. No SPEC, a "funcionalidade extra obrigatória" é especificamente a **sombra**. Misturar com outros extras (áudio, partículas, power-ups) pode confundir quem está conferindo o requisito. Eu deixaria:
+  - **Iluminação e Sombras (funcionalidade extra)**: toon, cor e intensidade do sol, shadow mapping com PCF;
+  - **Extras**, como seção separada no final: áudio, partículas, Chuck e Bomb, HUD.
+
+**Seção que eu acrescentaria**
+- **Ciclo do Sol e Dificuldade.** É o objetivo do jogo, ou seja, o que faz o jogo acabar, e não é óbvio pelo código. Pode ficar logo depois de "Gravidade e Movimento".
+
+**Ordem sugerida**
+1. Geração de terreno
+2. Gravidade e movimento
+3. Ciclo do sol e dificuldade
+4. Controles do usuário: transformações e câmeras
+5. Malhas e texturas
+6. Coletáveis: instâncias, Bézier, animações e intersecção
+7. Iluminação e sombras (funcionalidade extra)
+8. Extras
+
+===== USUÁRIO [2026-12-06 14:05:40] =====
+<ide_opened_file>The user opened the file /home/rafastephanou/Projects/ProjetoCG/TrabalhoCG/Relatorio.md in the IDE. This may or may not be related to the current task.</ide_opened_file>
+
+
+<pasted_content id="e3c4">
+Geração de terreno
+Gravidade e movimento
+Ciclo do sol e dificuldade
+Controles do usuário: transformações e câmeras
+Malhas e texturas
+Coletáveis: instâncias, Bézier, animações e intersecção
+Iluminação e sombras (funcionalidade extra)
+Extras
+</pasted_content id="e3c4">
+
+ gere uma explicacao detalhada com cada um desses topiocos pra eu estudar e dpeois fazer meu relatorio
+
+----- CLAUDE [2026-12-06 14:06:55] -----
+Este é um guia de estudo, tópico por tópico, com o que o código realmente faz e os números atuais. Use para entender e depois escreva o relatório com as suas palavras.
+
+---
+
+# 1. Geração de terreno ([terrain.cpp](src/terrain.cpp))
+
+**Ideia geral:** a altura do terreno é uma função `h(x, z)` que pode ser calculada em qualquer ponto, a qualquer momento. Tudo parte dela: a malha que é desenhada, as normais, a física e a colisão.
+
+**Superfície de Bézier bicúbica por partes**
+- O chão é dividido numa grade de quadrados, os retalhos.
+- Cada retalho é uma superfície de Bézier bicúbica: 4×4 = 16 pontos de controle, com `h(u,v) = Σ Σ Bᵢ(u)·Bⱼ(v)·Pᵢⱼ`, onde Bᵢ são os polinômios de Bernstein de grau 3.
+- Os cantos de cada retalho são os nós da grade. Cada nó tem uma altura sorteada.
+- Os outros pontos de controle saem das inclinações nos nós:
+  - a inclinação é estimada por diferença central: `dH/du = (H(i+1) − H(i−1)) / 2`;
+  - o ponto ao lado do nó fica em `H ± inclinação/3`, porque a derivada de uma Bézier cúbica na ponta é `3·(P1 − P0)`;
+  - o ponto diagonal soma as duas inclinações (derivada mista igual a zero).
+- Dois retalhos vizinhos usam a mesma altura e a mesma inclinação no nó compartilhado. O resultado é **continuidade C1**: a superfície não tem quinas nas emendas.
+
+**Várias camadas somadas.** O terreno final é a soma de 4 superfícies desse tipo:
+
+| Camada | Lado do retalho | Amplitude | Papel |
+|---|---|---|---|
+| 1 | 40 | ±2 | Variações largas |
+| 2 | 16 | ±3 | Morros e rampas |
+| 3 | 7 | ±0,8 | Ondulações |
+| 4 | 11 | até 9 | Montanhas: só ~12% dos nós ganham altura, o resto fica em 0 |
+
+Cada camada tem a grade **girada** num ângulo diferente, para os morros não ficarem alinhados com os eixos.
+
+**Aleatório determinístico**
+- A altura de um nó vem de um *hash* de (i, j, semente, camada), não de `rand()`.
+- A mesma posição sempre dá a mesma altura. Então qualquer pedaço do terreno pode ser gerado a qualquer momento e sempre se encaixa nos vizinhos.
+- O R troca a semente e gera um terreno novo.
+
+**Derivadas e normais**
+- Usando as derivadas dos polinômios de Bernstein, a mesma conta devolve `h`, `dh/dx` e `dh/dz` de forma exata.
+- A normal é `n = (−dh/dx, 1, −dh/dz)`, normalizada.
+
+**Terreno infinito (chunks)**
+- O terreno é uma faixa de 48 unidades de largura em z, infinita em x.
+- Existem 10 chunks de 16 unidades, 4 atrás do jogador e 6 à frente. Cada um é uma grade de 32×96 quadrados, com 2 triângulos por quadrado.
+- Quando o jogador avança, o chunk que ficou para trás é recalculado na frente e reenviado para a GPU.
+- A neblina esconde o ponto onde o terreno acaba.
+
+**Bordas.** Embaixo das duas bordas ficam paredes verticais de terra, que descem até y = −14, abaixo do oceano (y = −10). Os vértices delas são separados dos da grade porque a normal é outra: horizontal, para fora.
+
+---
+
+# 2. Gravidade e movimento ([main.cpp](src/main.cpp))
+
+**Estados.** O pássaro é uma esfera que está **no chão** ou **no ar**. O dive (botão esquerdo) troca o multiplicador da gravidade: 1,5 com dive e 0,45 sem. A gravidade base é 16.
+
+**No chão**
+- `slope` é a derivada do terreno na direção do rumo, ou seja, o gradiente · direção. Isso é a tangente do ângulo da ladeira.
+- A aceleração é `a = −g · slope / √(1 + slope²) = −g · sen(θ)`, como num plano inclinado.
+- Descer acelera e subir freia. Andar de lado numa ladeira pode ser plano.
+- **Piso de velocidade:** 3 un/s, ou mais durante o Chuck.
+- A posição segue o **ponto de contato**, e o centro da esfera é recolocado sobre a superfície a cada passo.
+
+**Decolagem**
+- A cada passo o código pergunta: "se o pássaro estivesse livre, numa trajetória balística, ele ainda tocaria o chão?" Se não, ele decola.
+- Fisicamente, isso equivale a dizer que a aceleração centrípeta necessária para seguir a curva (v²·curvatura) passou da gravidade. Acontece no topo de um morro em alta velocidade.
+- Só decola com embalo: velocidade pelo menos 0,5 acima do piso.
+- Sair pela borda da faixa também o coloca no ar.
+
+**No ar**
+- A velocidade é dividida em horizontal (constante) e vertical (sofre a gravidade).
+- **Sustentação (lift):** `0,022 · vh²`, com limite de 80% da gravidade. Só age enquanto o pássaro está descendo e sem dive. O dive no ar anula o lift.
+
+**Aterrissagem**
+- A velocidade é decomposta na direção do terreno (tangente) e na direção perpendicular (normal).
+- Mantém-se só `v · t = |v| · cos(ângulo entre a trajetória e o chão)`. A parte normal é absorvida pelo chão.
+- Pousar alinhado com a descida mantém quase tudo; pousar contra uma subida perde muito.
+
+**Δt e subpassos.** Cada quadro é dividido em passos em que o pássaro anda no máximo 0,2 unidade (até 20 subpassos). Assim, em alta velocidade ele não atravessa o terreno entre dois quadros.
+
+**Orientação do modelo**
+- No chão, a frente é a tangente e o topo é a normal.
+- No ar, a frente aponta na direção do voo e o topo é o vetor perpendicular a ela mais próximo do eixo y.
+- O modelo gira suavemente até essa orientação (aproximação exponencial) e é reortogonalizado por Gram-Schmidt.
+
+**Fim por queda:** se a esfera toca o oceano, o jogo acaba com a mensagem "Tomou banho".
+
+---
+
+# 3. Ciclo do sol e dificuldade
+
+- O sol é um ângulo de 0° (horizonte leste) a 180° (oeste). O jogo começa em 60° e acaba em 180°.
+- A cada quadro: `ângulo += taxa(t)·Δt − 0,015·Δx`.
+  - O tempo empurra o sol para oeste.
+  - O avanço em +x o puxa de volta para leste.
+- A taxa cresce com o **tempo de partida**: `taxa(t) = 0,015 · (10 + 18·min(1, t/120))`.
+- **Velocidade de equilíbrio** (a que segura o sol parado) = `taxa / 0,015`. Vai de 10 un/s no início até 28 un/s a partir de 120 s.
+- O sol não volta para antes de ~34°, o que limita a reserva de dia.
+- **Efeitos visuais do sol:**
+  - direção da luz;
+  - cor da luz (laranja perto do horizonte, branca no alto);
+  - intensidade (cai a 0 perto do horizonte);
+  - cor do céu, que também é a luz ambiente.
+- **No HUD:** a barra LESTE–OESTE, o "Dia restante", e o relógio.
+- **Fim de jogo:** no pôr do sol aparece "A noite chegou...", e o pássaro dorme com letras "Z" (billboards) subindo da cabeça.
+
+---
+
+# 4. Controles do usuário: transformações e câmeras
+
+**Transformações**
+- **Rumo:** o mouse na horizontal gira o rumo do pássaro, limitado a ±60°, então ele sempre avança em +x.
+- **Dive:** o botão esquerdo muda a física, e com ela a inclinação do modelo, que acompanha a trajetória.
+- **Matriz de modelagem do pássaro:** é montada **pela mudança de coordenadas**. As colunas da rotação são as imagens dos eixos do modelo: +x vai para a frente, +y para o topo, +z para frente × topo. Depois vem a escala (raio) e a translação.
+
+**Câmera em terceira pessoa (principal)**
+- Câmera *look-at* que olha para o pássaro, posicionada em coordenadas esféricas (r, θ, φ) em volta dele.
+- Sem o botão direito, θ tende suavemente a ficar atrás do pássaro (taxa 6/s, pelo caminho mais curto do ângulo).
+- Nunca fica abaixo do terreno: atrás de um morro, ela sobe até ficar 0,5 acima dele.
+- **FOV dinâmico:** vai de 60° a 85° conforme a velocidade sobe de 8 para 25 un/s, dando sensação de velocidade.
+
+**Câmera livre (secundária)**
+- Com o botão direito, o mouse controla θ e φ livremente.
+- A rodinha controla o zoom (r).
+- **Limites:** φ fica em ±81° e r ≥ 0,5. Se φ chegasse a 90°, a câmera ficaria exatamente em cima do pássaro, o vetor *view* ficaria paralelo ao *up*, o produto vetorial daria zero e a matriz da câmera viraria NaN. Esse era o crash que corrigimos.
+
+**Matriz *view*:** `Matrix_Camera_View(c, view, up)`, com os vetores w = −view, u = up × w e v = w × u.
+
+---
+
+# 5. Malhas e texturas
+
+**Malhas**
+- **OBJ carregados com tinyobjloader:** Red, porco pequeno, Leonard (porco grande), Chuck, Bomb, balão (com fio) e plano.
+- As normais são calculadas pela média das normais das faces vizinhas a cada vértice.
+- **Malhas geradas por código:** o terreno e as paredes (vértices, normais e UVs calculados) e o plano quadrado reaproveitado para oceano, partículas, Zs e o brilho do Chuck.
+
+**Texturas**
+
+| Objeto | Como recebe a cor |
+|---|---|
+| Red, porcos, Chuck, Bomb | Imagem, com UV vindo do arquivo OBJ |
+| Terreno | UV = posição no mundo × 0,25, com a imagem se repetindo (GL_REPEAT). A cor é procedural: grama em manchas (soma de senos), terra onde a encosta é íngreme (normal.y < 0,78), neve acima de ~8,5 de altura com borda ondulada. A imagem de rocha entra só como granulado |
+| Paredes | Camadas de terra procedurais |
+| Oceano | Cor fixa |
+| Balões | Cor sólida |
+
+- **Correção gamma:** as cores sRGB são convertidas para linear (`pow 2,2`) antes da iluminação, e de volta no final.
+- **Ponto fraco:** paredes, oceano e balões não usam textura de imagem. Vale citar como limitação, ou adicionar a textura antes da entrega.
+
+---
+
+# 6. Coletáveis: instâncias, Bézier, animações e intersecção
+
+**Instâncias**
+- Os mesmos modelos são desenhados várias vezes com matrizes de modelagem diferentes.
+- Nada fica guardado em memória: a posição de cada coletável é **recalculada** a partir da semente, do tipo e da "vaga" (o número do slot ao longo de x).
+- Só os coletáveis próximos do jogador são desenhados (40 atrás, 100 à frente).
+- Os coletados ficam num `set` de pares (tipo, vaga).
+
+**Tipos.** Todos voam de 1,5 a 8 unidades acima do terreno; o que muda é a raridade:
+
+| Tipo | Frequência | Efeito |
+|---|---|---|
+| Porco pequeno | 1 a cada ~25 | +3 de velocidade, 1 balão vermelho |
+| Porco grande | 1 a cada ~90 | +6, 3 balões azuis |
+| Chuck | 1 a cada ~140 | +2 e efeito especial |
+| Bomb | 1 a cada ~170 | efeito especial |
+
+**Curva de Bézier cúbica**
+- Cada coletável vai e volta numa curva `B(t) = Σ Bᵢ(t)·Pᵢ` com 4 pontos de controle:
+  - P0 e P3 nas pontas, numa direção sorteada;
+  - P1 e P2 a 1/3 e 2/3 do caminho, deslocados para o lado, o que encurva a trajetória.
+- **Ficar dentro da faixa:** a curva está sempre dentro do **fecho convexo** dos pontos de controle. Mantendo os 4 pontos dentro da faixa, ela inteira fica dentro.
+- **Não entrar no terreno:** a curva é amostrada; se a folga mínima até o chão for menor que 1, os 4 pontos sobem juntos, e a curva sobe junto.
+- **Parâmetro:** `t = (1 − cos(fase))/2`, com a fase crescendo com o tempo. O movimento desacelera suavemente nas pontas.
+- **Orientação:** o coletável olha na direção da tangente `B'(t)` e vira 180° suavemente nas pontas.
+- **Balões:** inclinados para trás pelo arrasto (proporcional à velocidade), com um balanço senoidal e, quando há vários, abertos para fora.
+
+**Animações com Δt.** Todo movimento usa o tempo do quadro: física, câmera, orientação, coletáveis, partículas, sol, power-ups. Assim a velocidade não depende do hardware.
+
+**Testes de intersecção**
+- **Esfera × terreno:** distância do centro até a superfície comparada com o raio, para pousar e para ficar no chão.
+- **Esfera × coletável:** em vez de testar só a posição atual, testa o **segmento percorrido no quadro** (distância ponto–segmento). Em alta velocidade, o pássaro anda quase meia unidade por quadro e poderia "pular" o coletável.
+- **Esfera × balão:** o balão é uma **cápsula** (segmento do fio até o centro do corpo, com o raio do balão), testada contra o segmento percorrido pelo pássaro com **distância segmento–segmento**.
+- **Esfera × parede:** se o pássaro está abaixo da borda e indo para dentro da faixa, ele é empurrado para fora.
+- **Esfera × oceano:** y − raio < −10 acaba o jogo.
+
+---
+
+# 7. Iluminação e sombras (funcionalidade extra)
+
+**Shading:** a iluminação é calculada por fragmento (Phong). A normal é interpolada pelos vértices e o cálculo é feito no fragment shader.
+
+**Toon shading (Lambert quantizado)**
+- Calcula-se `difusa = max(0, n·l) × (1 − sombra)`.
+- O valor é quantizado em **3 faixas**: abaixo de 0,2, entre 0,2 e 0,6, e acima de 0,6.
+  - Nos objetos, as faixas valem 0,25 / 0,55 / 1,0.
+  - No terreno, valem 0,42 / 0,68 / 1,0, com transição mais larga, o que deixa as sombras dele mais suaves.
+- A troca entre faixas usa `smoothstep` numa largura de cerca de 1 pixel (`fwidth`). Isso é antisserrilhamento do degrau.
+- **Cor final:** `Kd · (cor_do_sol · intensidade · toon + céu · 0,3)`.
+- **Blinn-Phong** só no oceano: `(n·h)^300`, quantizado num degrau, que forma a mancha de reflexo do sol.
+- **Neblina:** mistura com a cor do céu entre 35 e 80 unidades de distância, medida só no plano horizontal.
+
+**Shadow mapping com PCF (a funcionalidade extra)**
+1. **Passada 1:** a cena é renderizada do ponto de vista do sol, só com profundidade, num mapa de 2048×2048.
+   - A projeção é **ortográfica**, porque os raios do sol são paralelos.
+   - A caixa tem 90×90 unidades, centrada 15 unidades à frente do jogador.
+   - O centro é arredondado ao tamanho de um texel do mapa, para as sombras não "tremerem" quando a caixa anda.
+2. **Passada 2:** cada fragmento é levado às coordenadas do sol (`light_space_matrix`) e sua profundidade é comparada com a do mapa. Se for maior, há algo entre ele e o sol, então ele está na sombra.
+3. **PCF:** compara 5×5 = 25 texels vizinhos e tira a média, o que dá a borda suave.
+4. **Bias:** uma pequena tolerância, maior quando a luz chega inclinada, evita a "shadow acne" (manchas de autossombra).
+5. **Borda do mapa:** a sombra some gradualmente perto do limite da caixa.
+
+---
+
+# 8. Extras
+
+- **Chuck:**
+  - por 8 s, a velocidade base vira a velocidade na coleta mais uma margem (+5, diminuindo até 0 em 40 un/s, o que dá retornos decrescentes);
+  - as bordas da tela ficam com amarelo pulsante: um quadrado desenhado em coordenadas de tela, com transparência e `smoothstep` radial.
+- **Bomb:**
+  - o raio do pássaro vai a 3× por 10 s, crescendo e encolhendo suavemente;
+  - o mesmo raio vale para desenho e para todas as colisões.
+- **Partículas de terra:**
+  - **Billboards:** quadrados sempre virados para a câmera, montados com as linhas da matriz *view*, com um disco desenhado no shader.
+  - **Física:** gravidade; param ao tocar o chão.
+  - **Quando surgem:** no dash no chão, saem continuamente atrás do pássaro. Em cada aterrissagem sai uma rajada em anel, proporcional ao impacto.
+- **Áudio (miniaudio):**
+  - um som para cada coletável;
+  - a música de Bad Piggies em loop, de 0,5x a 1x conforme a velocidade, com **time-stretch WSOLA**: a duração muda sem mudar o tom, sobrepondo trechos com janela de Hann alinhados por correlação.
+- **HUD:**
+  - distância e relógio com a fonte TrueType Feast of Flesh (stb_truetype, atlas de glifos);
+  - a barra do sol;
+  - o texto informativo no TAB.
+- **Oceano e paredes**, que trazem o "cair do mapa" para dentro do jogo.
+
+---
+
+Se preferir estudar por uma página no navegador, com sumário clicável, posso publicar este guia como um artifact.
+
+===== USUÁRIO [2026-12-06 14:09:32] =====
+<ide_opened_file>The user opened the file /home/rafastephanou/Projects/ProjetoCG/TrabalhoCG/Relatorio.md in the IDE. This may or may not be related to the current task.</ide_opened_file>
+Organize todas as mudancas no projeto (menos no relatorio) Em 1 commit e faca commit
