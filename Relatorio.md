@@ -1,4 +1,6 @@
+# Aplicação Desenvolvida
 
+A aplicação desenvolvida é um jogo de computador inspirado nos jogos Tiny Wings e Haste. Esses jogos usam um terreno irregular para que o personagem acelere nas descidas do terreno para saltar longas distâncias com as subidas. Nosso jogo usa essa mesma ideia, assim como o objetivo em Tiny Wings de "fugir" do anoitecer, mas em 3D, como Haste. Os personagens e objetos são modelos 3D públicos da franquia Angry Birds, para seguir a ideia de Tiny Wings, cujo personagem também é um pássaro.
 
 ### Geração de terreno: 
 Nosso terreno é gerado com superfícies de bézier bicúbicas. 
@@ -44,3 +46,31 @@ Para dar a impressão de voo, existe a variável lift (planagem do pássaro), qu
 Decolagem: No chão, a cada frame, o código testa: "se o pássaro estivesse solto, sujeito só à gravidade, ele ainda estaria tocando no terreno?" Se não, o pássaro entra em estado de voo. 
 
 Aterrizagem: A velocidade é dividida entre a parte paralela à inclinação do terreno, que é mantida, e a parte perpendicular a ele, que é descartada. Isso resulta em uma redução de velocidade proporcional à inclinação do terreno em que o pássaro aterrizou.
+
+
+# Funcionalidade Extra
+
+
+# Contribuições de cada membro
+
+### Alexandre
+- Sombras "Toon Shading" (Lambert quantizado)
+- Sol dinâmico (Fonte de Luz)
+- Condição de Vitória/Derrota (Anoitecer)
+- Fim de Jogo (Tela "Game Over")
+
+# Uso de IA
+
+### Claude
+ClaudeCode foi utilizado para escrita e modificação do código da implementação do trabalho. Muito útil para a implementação, escreve código rapidamente e raramente erra, mas precisa de instruções claras e objetivas para conseguir o resultado que se espera.
+
+# Imagens da Aplicação
+
+
+# Manual
+
+
+# Compilação e Execução
+
+
+# Arquivos Extras/Externos
