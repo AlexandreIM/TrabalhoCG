@@ -33,6 +33,11 @@ uniform mat4 projection;
 #define BOMB    11
 #define SPEED_GLOW 12
 #define DIRT    13
+#define HUD_SUN 14
+
+// Ângulo do sol, para o indicador do HUD (veja DrawSunHUD() em "main.cpp"):
+// 0 no horizonte leste, pi/2 no pico e pi no horizonte oeste.
+uniform float hud_sun_angle;
 uniform int object_id;
 
 // Opacidade de uma letra Z do jogador dormindo (veja DrawSleepingZs() em "main.cpp")
@@ -377,6 +382,81 @@ void main()
         float pulse = 0.85 + 0.15 * sin(time * 10.0);
         color.rgb = pow(vec3(1.0, 0.85, 0.1), vec3(2.2));
         alpha = glow * pulse * billboard_alpha * 0.85;
+    }
+    else if ( object_id == HUD_SUN )
+    {
+        // Indicador da posição do sol no HUD: o "arco do dia", no estilo
+        // cartoon (traços grossos com contorno preto). Todo o desenho é uma
+        // textura procedural, feita com funções de distância nas coordenadas
+        // de textura (U,V) do quadrado, de 0 a 1, com V crescendo para cima.
+        //
+        // q é a posição do fragmento relativa ao centro do arco, que fica
+        // sobre a linha do horizonte (V = 0.3). O arco é um semicírculo de
+        // raio R acima do horizonte. O sol fica sobre ele, no ângulo do sol
+        // medido a partir do eixo +x: o leste fica à direita (ângulo 0) e o
+        // oeste à esquerda (ângulo pi), como na rosa dos ventos.
+        vec2 q = texcoords - vec2(0.5, 0.3);
+
+        const float R          = 0.36;  // Raio do arco
+        const float ARC_HALF   = 0.03;  // Meia espessura do arco e do horizonte
+        const float OUTLINE    = 0.022; // Espessura do contorno preto
+        const float SUN_RADIUS = 0.09;  // Raio do sol
+
+        // Perto do pôr do sol (depois de 80% do caminho) o indicador entra
+        // em "perigo": o sol pulsa, crescendo e diminuindo com o tempo, e o
+        // arco fica vermelho, avisando que a noite está chegando.
+        float fraction = clamp(hud_sun_angle / M_PI, 0.0, 1.0);
+        float danger   = smoothstep(0.8, 0.9, fraction);
+        float sun_r    = SUN_RADIUS * (1.0 + 0.15 * danger * sin(time * 8.0));
+
+        // Distâncias até cada traço do desenho.
+        // Arco: acima do horizonte, a distância até o círculo de raio R; abaixo
+        // dele, até as pontas do arco (que ficam arredondadas).
+        float d_arc = (q.y >= 0.0) ? abs(length(q) - R)
+                                   : min(length(q - vec2(R, 0.0)), length(q + vec2(R, 0.0)));
+        // Linha do horizonte: um segmento um pouco mais largo que o arco.
+        float d_line = DistanceToSegment(q, vec2(-R - 0.08, 0.0), vec2(R + 0.08, 0.0));
+        // Sol: distância com sinal até o disco (negativa dentro dele).
+        vec2  sun_center = R * vec2(cos(hud_sun_angle), sin(hud_sun_angle));
+        float d_sun = length(q - sun_center) - sun_r;
+
+        // Cobertura de um traço (1 dentro, 0 fora), com a borda suavizada em
+        // cerca de um pixel por fwidth(), como no toon shading e nos Zs.
+        #define COVERAGE(d, half_width) (1.0 - smoothstep((half_width) - fwidth(d), (half_width) + fwidth(d), (d)))
+
+        float arc_fill     = max(COVERAGE(d_arc, ARC_HALF), COVERAGE(d_line, ARC_HALF));
+        float arc_outline  = max(COVERAGE(d_arc, ARC_HALF + OUTLINE), COVERAGE(d_line, ARC_HALF + OUTLINE));
+        float sun_fill     = COVERAGE(d_sun, 0.0);
+        float sun_outline  = COVERAGE(d_sun, OUTLINE);
+
+        // Cores (sRGB). O trecho do arco que o sol já percorreu (do leste até
+        // o sol, ângulos menores que o do sol) fica laranja; o que falta
+        // percorrer, amarelo claro, avermelhando no perigo. A linha do
+        // horizonte fica creme. O sol tem o mesmo amarelo-alaranjado dos
+        // textos do HUD.
+        float angle = atan(q.y, q.x); // Ângulo do fragmento, de 0 (leste) a pi (oeste) acima do horizonte
+        vec3 traveled  = vec3(0.95, 0.45, 0.10);
+        vec3 remaining = mix(vec3(1.0, 0.88, 0.45), vec3(0.95, 0.15, 0.10), danger);
+        vec3 arc_color = (q.y > 0.0 && angle < hud_sun_angle) ? traveled : remaining;
+        if (COVERAGE(d_line, ARC_HALF) > COVERAGE(d_arc, ARC_HALF))
+            arc_color = vec3(1.0, 0.95, 0.80);
+        vec3 sun_fill_color = vec3(1.0, 0.72, 0.10);
+
+        // Camadas, de baixo para cima: contorno do arco, arco, contorno do
+        // sol, sol. Cada camada cobre as de baixo de acordo com sua cobertura.
+        vec3  c = vec3(0.0);
+        float a = arc_outline;
+        c = mix(c, arc_color, arc_fill);
+        c = mix(c, vec3(0.0), sun_outline);
+        a = max(a, sun_outline);
+        c = mix(c, sun_fill_color, sun_fill);
+
+        // As cores foram dadas em sRGB; convertemos para o espaço linear,
+        // pois a correção gamma no fim do shader será aplicada a elas.
+        color.rgb = pow(c, vec3(2.2));
+        alpha = a;
+        if (alpha < 0.01)
+            discard;
     }
     else if ( object_id == DIRT )
     {
