@@ -503,7 +503,7 @@ void DrawSpeedGlow();
 // nas coordenadas da tela, como DrawSpeedGlow(), e todo o desenho é uma
 // textura procedural no fragment shader (veja HUD_SUN em "shader_fragment.glsl").
 #define HUD_SUN          14     // object_id do indicador em shader_fragment.glsl
-#define HUD_SUN_SIZE     200.0f // Lado do quadrado do indicador, em pixels
+#define HUD_SUN_SIZE     100.0f // Lado do quadrado do indicador, em pixels
 #define HUD_SUN_MARGIN   24.0f  // Distância até a borda esquerda da tela, em pixels
 
 void DrawSunHUD(GLFWwindow* window);
