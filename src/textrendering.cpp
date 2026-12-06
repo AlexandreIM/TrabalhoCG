@@ -320,3 +320,178 @@ void TextRendering_PrintMatrixVectorProductDivW(GLFWwindow* window, glm::mat4 M,
     snprintf(buffer, 90, "[%+0.2f %+0.2f %+0.2f %+0.2f][%+0.2f]     [%+0.2f]        [%+0.2f]\n", M[0][3], M[1][3], M[2][3], M[3][3], v[3], r[3], r[3]/w);
     TextRendering_PrintString(window, buffer, x, y - 3*lineheight, scale);
 }
+
+// ---------------------------------------------------------------------------
+// Fonte de destaque (adicionada ao código base)
+//
+// Além da fonte DejaVu embutida acima, usada no texto informativo, o jogo
+// usa uma fonte TrueType (arquivo .ttf) para a distância percorrida, a
+// pontuação. A biblioteca stb_truetype rasteriza, uma única vez, os
+// caracteres ASCII imprimíveis (32 a 126) em uma textura de um só canal
+// (GL_R8), no mesmo formato da textura da DejaVu. Assim, o mesmo par de
+// shaders de texto (textprogram_id) desenha as duas fontes: basta trocar a
+// textura ligada à unidade de textura do shader.
+#define STB_TRUETYPE_IMPLEMENTATION
+#include "stb_truetype.h"
+
+#include <cstdio>
+#include <vector>
+
+#define DISPLAYFONT_PIXEL_HEIGHT 96.0f // Altura (em pixels) em que os caracteres são rasterizados na textura
+#define DISPLAYFONT_TEX_WIDTH    1024
+#define DISPLAYFONT_TEX_HEIGHT   1024
+#define DISPLAYFONT_FIRST_CHAR   32
+#define DISPLAYFONT_NUM_CHARS    95
+
+static stbtt_bakedchar displayfont_chars[DISPLAYFONT_NUM_CHARS];
+static GLuint displayfont_texture_id = 0;
+static bool   displayfont_loaded = false;
+
+// Carrega o arquivo .ttf e cria a textura com os caracteres. Deve ser
+// chamada depois de TextRendering_Init(). Retorna false se o arquivo não
+// puder ser lido; nesse caso, TextRendering_PrintDisplayString() usa a
+// fonte DejaVu.
+bool TextRendering_LoadDisplayFont(const char* filename)
+{
+    FILE* file = fopen(filename, "rb");
+    if (!file)
+    {
+        fprintf(stderr, "ERRO: não foi possível abrir a fonte \"%s\".\n", filename);
+        return false;
+    }
+    fseek(file, 0, SEEK_END);
+    long size = ftell(file);
+    fseek(file, 0, SEEK_SET);
+    std::vector<unsigned char> ttf(size);
+    size_t read = fread(ttf.data(), 1, size, file);
+    fclose(file);
+    if (read != (size_t)size)
+        return false;
+
+    std::vector<unsigned char> bitmap(DISPLAYFONT_TEX_WIDTH * DISPLAYFONT_TEX_HEIGHT);
+    int result = stbtt_BakeFontBitmap(ttf.data(), 0, DISPLAYFONT_PIXEL_HEIGHT,
+                                      bitmap.data(), DISPLAYFONT_TEX_WIDTH, DISPLAYFONT_TEX_HEIGHT,
+                                      DISPLAYFONT_FIRST_CHAR, DISPLAYFONT_NUM_CHARS, displayfont_chars);
+    if (result == 0)
+    {
+        fprintf(stderr, "ERRO: a fonte \"%s\" não é válida.\n", filename);
+        return false;
+    }
+
+    // As linhas do bitmap da stb_truetype têm exatamente a largura da
+    // textura (1024 bytes, múltiplo de 4), então o alinhamento padrão serve.
+    glGenTextures(1, &displayfont_texture_id);
+    glActiveTexture(GL_TEXTURE0 + 31);
+    glBindTexture(GL_TEXTURE_2D, displayfont_texture_id);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, DISPLAYFONT_TEX_WIDTH, DISPLAYFONT_TEX_HEIGHT, 0, GL_RED, GL_UNSIGNED_BYTE, bitmap.data());
+    // Voltamos a textura da DejaVu para a unidade usada pelo shader de texto.
+    glBindTexture(GL_TEXTURE_2D, texttexture_id);
+    glCheckError();
+
+    displayfont_loaded = true;
+    return true;
+}
+
+// Largura, em coordenadas da tela (-1 a 1), de um texto escrito com a fonte
+// de destaque com caracteres de pixel_height pixels de altura.
+float TextRendering_DisplayStringWidth(GLFWwindow* window, const std::string &str, float pixel_height)
+{
+    int width, height;
+    glfwGetWindowSize(window, &width, &height);
+    if (!displayfont_loaded)
+        return str.size() * TextRendering_CharWidth(window) * pixel_height / (dejavufont.height * textscale);
+
+    float s = pixel_height / DISPLAYFONT_PIXEL_HEIGHT; // Escala da textura para a tela
+    float advance = 0.0f;
+    for (char c : str)
+    {
+        int index = (unsigned char)c - DISPLAYFONT_FIRST_CHAR;
+        if (index >= 0 && index < DISPLAYFONT_NUM_CHARS)
+            advance += displayfont_chars[index].xadvance;
+    }
+    return advance * s * 2.0f / width;
+}
+
+// Escreve um texto com a fonte de destaque, com a linha de base dos
+// caracteres na altura y e começando em x (coordenadas da tela, de -1 a 1).
+// Os caracteres têm pixel_height pixels de altura, independente do tamanho
+// da janela. A cor é a definida por TextRendering_SetColor().
+void TextRendering_PrintDisplayString(GLFWwindow* window, const std::string &str, float x, float y, float pixel_height)
+{
+    int width, height;
+    glfwGetWindowSize(window, &width, &height);
+
+    if (!displayfont_loaded)
+    {
+        TextRendering_PrintString(window, str, x, y, pixel_height / (dejavufont.height * textscale));
+        return;
+    }
+
+    // stbtt_GetBakedQuad() devolve os vértices em pixels da textura, com o
+    // eixo y para baixo. Convertemos para coordenadas da tela: cada pixel
+    // mede 2/width em x e 2/height em y, e o y é invertido.
+    float s  = pixel_height / DISPLAYFONT_PIXEL_HEIGHT;
+    float sx = s * 2.0f / width;
+    float sy = s * 2.0f / height;
+
+    std::vector<float> data;
+    data.reserve(str.size() * 24);
+    float pen_x = 0.0f, pen_y = 0.0f; // Posição da "caneta", em pixels da textura
+    for (char c : str)
+    {
+        int index = (unsigned char)c - DISPLAYFONT_FIRST_CHAR;
+        if (index < 0 || index >= DISPLAYFONT_NUM_CHARS)
+            continue;
+
+        stbtt_aligned_quad q;
+        stbtt_GetBakedQuad(displayfont_chars, DISPLAYFONT_TEX_WIDTH, DISPLAYFONT_TEX_HEIGHT, index, &pen_x, &pen_y, &q, 1);
+
+        float x0 = x + q.x0 * sx, x1 = x + q.x1 * sx;
+        float y0 = y - q.y0 * sy, y1 = y - q.y1 * sy;
+        float quad[24] = {
+            x0, y0, q.s0, q.t0,
+            x0, y1, q.s0, q.t1,
+            x1, y1, q.s1, q.t1,
+            x0, y0, q.s0, q.t0,
+            x1, y1, q.s1, q.t1,
+            x1, y0, q.s1, q.t0,
+        };
+        data.insert(data.end(), quad, quad + 24);
+    }
+    if (data.empty())
+        return;
+
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    glDepthFunc(GL_ALWAYS);
+
+    // Todos os caracteres vão em um único buffer e em uma única chamada de
+    // desenho (o VBO da DejaVu só tem espaço para um caractere).
+    static GLuint displayVBO = 0, displayVAO = 0;
+    if (displayVAO == 0)
+    {
+        glGenVertexArrays(1, &displayVAO);
+        glGenBuffers(1, &displayVBO);
+        glBindVertexArray(displayVAO);
+        glBindBuffer(GL_ARRAY_BUFFER, displayVBO);
+        glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, 0);
+        glEnableVertexAttribArray(0);
+    }
+    glBindVertexArray(displayVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, displayVBO);
+    glBufferData(GL_ARRAY_BUFFER, data.size() * sizeof(float), data.data(), GL_STREAM_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+    glActiveTexture(GL_TEXTURE0 + 31);
+    glBindTexture(GL_TEXTURE_2D, displayfont_texture_id);
+
+    glUseProgram(textprogram_id);
+    glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(data.size() / 4));
+    glUseProgram(0);
+
+    glBindTexture(GL_TEXTURE_2D, texttexture_id); // Volta a textura da DejaVu
+    glBindVertexArray(0);
+    glDepthFunc(GL_LESS);
+    glDisable(GL_BLEND);
+}

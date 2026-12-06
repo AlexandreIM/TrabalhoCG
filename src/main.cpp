@@ -167,7 +167,9 @@ void TextRendering_ShowProjection(GLFWwindow* window);
 void TextRendering_ShowFramesPerSecond(GLFWwindow* window);
 void TextRendering_ShowPlayerSpeed(GLFWwindow* window);
 void TextRendering_ShowSunPosition(GLFWwindow* window);
-float SunTimeRate(); // Taxa com que o sol avança para oeste, que cresce com a distância percorrida
+void TextRendering_ShowDistance(GLFWwindow* window);
+void TextRendering_ShowClock(GLFWwindow* window);
+float SunTimeRate(); // Taxa com que o sol avança para oeste, que cresce com o tempo de partida
 
 // Funções callback para comunicação com o sistema operacional e interação do
 // usuário. Veja mais comentários nas definições das mesmas, abaixo.
@@ -227,6 +229,16 @@ float g_CameraDistance = 10.0f; // Distância da câmera para o jogador
 #define CAMERA_FOLLOW_RATE   6.0f  // Sem o botão direito: taxa com que a câmera gira para trás do jogador, por segundo
 #define CAMERA_MIN_CLEARANCE 0.5f  // Altura mínima da câmera acima do terreno
 
+// Campo de visão (FOV) vertical da câmera, que aumenta com a velocidade do
+// jogador, para reforçar a sensação de velocidade. Veja main().
+#define CAMERA_FOV_MIN       1.0471976f // 60 graus: velocidade baixa
+#define CAMERA_FOV_MAX       1.4835299f // 85 graus: velocidade alta
+#define CAMERA_FOV_SPEED_MIN 8.0f       // Até esta velocidade, o FOV é o mínimo ...
+#define CAMERA_FOV_SPEED_MAX 25.0f      // ... e a partir desta, o máximo
+#define CAMERA_FOV_RATE      3.0f       // Taxa com que o FOV se aproxima do valor desejado, por segundo
+
+float g_CameraFieldOfView = CAMERA_FOV_MIN; // FOV atual, suavizado
+
 // Variáveis que controlam rotação do antebraço
 float g_ForearmAngleZ = 0.0f;
 float g_ForearmAngleX = 0.0f;
@@ -236,7 +248,12 @@ float g_TorsoPositionX = 0.0f;
 float g_TorsoPositionY = 0.0f;
 
 // Estado do jogador, que desliza sobre o terreno ou voa. Veja UpdatePlayer().
-#define PLAYER_RADIUS 0.5f  // Raio da esfera que representa o jogador
+#define PLAYER_BASE_RADIUS 0.5f // Raio normal da esfera que representa o jogador
+
+// Raio atual do jogador: PLAYER_BASE_RADIUS, ou maior enquanto dura o efeito
+// do Bomb (veja UpdatePowerUps()). Tanto o modelo desenhado quanto a esfera
+// de colisão usam este raio.
+float g_PlayerRadius = PLAYER_BASE_RADIUS;
 
 float g_PlayerX = 0.0f;        // Posição do centro da esfera do jogador. Inicializada em main().
 float g_PlayerY = 0.0f;
@@ -256,7 +273,8 @@ bool  g_PlayerOnGround = true;
 #define PLAYER_MAX_HEADING       1.0471976f // Rumo máximo para cada lado (60 graus): o jogador sempre avança em +x
 #define PLAYER_STEER_SENSITIVITY 0.005f     // Radianos de rumo por pixel de movimento do mouse
 
-#define PLAYER_MIN_SPEED   3.0f  // Limite inferior da velocidade: o jogador nunca fica mais lento que isso, nem para, nem anda para trás
+#define PLAYER_MIN_SPEED   3.0f  // Velocidade base: limite inferior da velocidade. O jogador nunca fica mais lento que isso, nem para, nem anda para trás
+float g_PlayerMinSpeed = PLAYER_MIN_SPEED; // Limite inferior atual: maior que PLAYER_MIN_SPEED durante o efeito do Chuck (veja UpdatePowerUps())
 #define PLAYER_GRAVITY     16.0f // Aceleração da gravidade. Maior que a real (9.8), para que as descidas acelerem mais o jogador.
 
 // Multiplicadores da gravidade, os mesmos no chão e no ar (veja PlayerGravity())
@@ -270,7 +288,12 @@ bool  g_PlayerOnGround = true;
 
 #define PLAYER_MAX_STEP           0.2f  // Deslocamento máximo do jogador em um passo da simulação (veja UpdatePlayer())
 
-#define PLAYER_FALL_RESET_HEIGHT -10.0f // Altura abaixo da qual o jogador, caído da faixa, faz a simulação reiniciar
+// Oceano sob o terreno: um plano horizontal nesta altura, abaixo do ponto
+// mais baixo da faixa. O jogador que cai da faixa e toca a água perde o jogo.
+// As paredes de terra das bordas da faixa descem até abaixo dele (veja
+// TERRAIN_WALL_BOTTOM em "terrain.cpp").
+#define OCEAN_LEVEL     -10.0f
+#define OCEAN_HALF_SIZE 150.0f // Meia largura do plano do oceano, que acompanha o jogador
 
 // Estado do sol. Ele se move no plano vertical que contém o eixo x, e sua
 // posição é dada por um único ângulo: 0 é o horizonte leste (+x, para onde o
@@ -282,18 +305,18 @@ bool  g_PlayerOnGround = true;
 #define SUN_START_ANGLE    1.0471976f // Ângulo inicial (60 graus): começo da "manhã"
 #define SUN_ANGLE_PER_UNIT 0.015f     // Radianos que o sol volta para leste a cada unidade percorrida pelo jogador em +x
 
-// O sol avança para oeste cada vez mais rápido à medida que o jogador
-// percorre o terreno, para que o jogo fique gradualmente mais difícil. As
+// O sol avança para oeste cada vez mais rápido à medida que o tempo de
+// partida passa, para que o jogo fique gradualmente mais difícil. As
 // taxas são definidas pela "velocidade de equilíbrio": a velocidade em +x na
 // qual o jogador mantém o sol parado (taxa = velocidade * SUN_ANGLE_PER_UNIT).
-// A taxa cresce linearmente com a distância até um limite, para que sempre
+// A taxa cresce linearmente com o tempo até um limite, para que sempre
 // exista uma velocidade alcançável que traga o sol de volta para leste.
-#define SUN_START_EQUILIBRIUM_SPEED 8.0f    // No início: o sol fica parado a 8 unidades/s em +x
-#define SUN_MAX_EQUILIBRIUM_SPEED   25.0f   // Limite: o sol nunca exige mais que 25 unidades/s em +x para ficar parado
-#define SUN_RAMP_DISTANCE           2000.0f // Distância em +x na qual a dificuldade chega ao limite
-#define SUN_START_TIME_RATE (SUN_START_EQUILIBRIUM_SPEED * SUN_ANGLE_PER_UNIT) // 0.12 radianos por segundo
-#define SUN_MAX_TIME_RATE   (SUN_MAX_EQUILIBRIUM_SPEED   * SUN_ANGLE_PER_UNIT) // 0.21 radianos por segundo
-#define SUN_MIN_ANGLE      0.15f      // O sol não volta a ficar abaixo do horizonte leste
+#define SUN_START_EQUILIBRIUM_SPEED 10.0f   // No início: o sol fica parado a 10 unidades/s em +x
+#define SUN_MAX_EQUILIBRIUM_SPEED   28.0f   // Limite: o sol nunca exige mais que 28 unidades/s em +x para ficar parado
+#define SUN_RAMP_TIME               120.0f  // Tempo de partida, em segundos, no qual a dificuldade chega ao limite
+#define SUN_START_TIME_RATE (SUN_START_EQUILIBRIUM_SPEED * SUN_ANGLE_PER_UNIT) // 0.15 radianos por segundo
+#define SUN_MAX_TIME_RATE   (SUN_MAX_EQUILIBRIUM_SPEED   * SUN_ANGLE_PER_UNIT) // 0.42 radianos por segundo
+#define SUN_MIN_ANGLE      0.6f       // O sol não volta para antes de ~34 graus: limita a "reserva" de dia que o jogador acumula
 #define SUN_SET_ANGLE   3.141592f  // Ângulo do pôr do sol, que encerra o jogo
 #define SUN_TILT_Z      0.2f       // Inclinação do plano do sol para +z, para que o relevo não fique sem sombreamento quando o sol estiver no pico
 #define SUN_DISTANCE    120.0f     // Distância do sol desenhado até a câmera. Deve ser menor que a do far plane.
@@ -301,7 +324,8 @@ bool  g_PlayerOnGround = true;
 
 float g_SunAngle = SUN_START_ANGLE;
 float g_SunPreviousPlayerX = 0.0f; // Posição x do jogador no quadro anterior, para medir quanto ele avançou. Veja UpdateSun().
-float g_DistanceTraveled   = 0.0f; // Distância total percorrida em +x desde o início da partida. Controla a dificuldade.
+float g_DistanceTraveled   = 0.0f; // Distância total percorrida em +x desde o início da partida: a pontuação
+float g_ElapsedTime        = 0.0f; // Tempo de partida, em segundos (para no fim de jogo). Controla a dificuldade e o relógio do HUD.
 bool  g_GameOver = false;          // O sol se pôs ou o jogador caiu da faixa: a simulação fica parada até o jogador pressionar R. Veja UpdateSun() e UpdatePlayer().
 const char* g_GameOverMessage = ""; // Mensagem principal da tela de fim de jogo, que depende de como o jogo acabou
 bool  g_PlayerSleeping = false;    // O jogo acabou pelo pôr do sol: o jogador "dorme", e letras Z saem da sua cabeça. Veja DrawSleepingZs().
@@ -348,11 +372,31 @@ void      ShadowMap_Init();
 glm::mat4 ComputeLightSpaceMatrix(glm::vec4 center, glm::vec4 sun_direction);
 void      DrawShadowMap(GLFWwindow* window, glm::mat4 light_space_matrix);
 glm::mat4 PlayerModelMatrix();
-glm::mat4 BunnyModelMatrix();
 
 void TextRendering_ShowGameOver(GLFWwindow* window); // Texto de fim de jogo no centro da tela
 void TextRendering_SetColor(float r, float g, float b); // Cor do texto, definida em "textrendering.cpp"
 void TextRendering_PrintStringWithShadow(GLFWwindow* window, const std::string &str, float x, float y, float scale); // Texto branco com sombra preta
+bool  TextRendering_LoadDisplayFont(const char* filename); // Fonte TrueType da distância, definida em "textrendering.cpp"
+float TextRendering_DisplayStringWidth(GLFWwindow* window, const std::string &str, float pixel_height);
+void  TextRendering_PrintDisplayString(GLFWwindow* window, const std::string &str, float x, float y, float pixel_height);
+
+// Funções de áudio, definidas em "audio.cpp" (biblioteca miniaudio)
+bool Audio_Init();
+bool Audio_LoadSound(int id, const char* filename);
+void Audio_PlaySound(int id);
+bool Audio_PlayMusic(const char* filename, float volume);
+void Audio_SetMusicSpeed(float speed);
+void Audio_Shutdown();
+void UpdateMusic(float delta_t); // Velocidade da música acompanha a velocidade do jogador
+
+// A música toca a MUSIC_MIN_RATE da velocidade original quando o jogador está
+// na velocidade mínima, e a 1x quando ele atinge MUSIC_FULL_PLAYER_SPEED (ou
+// mais rápido). A altura das notas e o volume não mudam.
+#define MUSIC_MIN_RATE          0.5f
+#define MUSIC_VOLUME            0.35f
+#define MUSIC_FULL_PLAYER_SPEED 30.0f
+#define MUSIC_SMOOTHING_RATE    4.0f // Taxa, por segundo, com que a música acompanha mudanças de velocidade
+float g_MusicLevel = 0.0f; // 0 = música lenta, 1 = velocidade normal
 
 void UpdateSun(float delta_t);                     // Atualiza o ângulo do sol de acordo com a velocidade do jogador
 glm::vec4 SunDirection();                         // Vetor unitário que aponta para o sol
@@ -365,11 +409,176 @@ GLint g_sky_color_uniform;
 
 unsigned int g_TerrainSeed = 0; // Semente do terreno atual. Veja ResetGame().
 
+// Porcos e pássaros: coletáveis especiais que flutuam sobre o terreno, indo
+// e voltando ao longo de uma curva de Bézier cúbica. Os porcos ficam
+// pendurados em balões; os pássaros (Chuck e Bomb) voam sozinhos, mais
+// alto, e dão efeitos especiais. Cada tipo tem parâmetros diferentes (veja
+// g_PigKinds abaixo). Para cada
+// tipo, há um porco em cada "vaga" de comprimento "spacing" ao longo de x.
+// Assim como o terreno, cada porco é calculado a partir da semente, do seu
+// tipo e do número da sua vaga, sem nada guardado na memória. Veja
+// PigControlPoints(), PigModelMatrix() e BalloonModelMatrix().
+struct PigKind
+{
+    const char* model_name;     // Nome do objeto em g_VirtualScene
+    int         object_id;      // Valor de "object_id" no shader (veja os #define em main() e em shader_fragment.glsl)
+    unsigned    layer;          // Diferencia os sorteios de cada tipo
+    float       radius;         // Raio do porco desenhado (os modelos têm raio 1)
+    float       spacing;        // Distância média em x entre um porco e o seguinte
+    float       curve_length;   // Distância entre as pontas da curva de cada porco
+    float       min_hover;      // Faixa de alturas dos pontos de controle acima do terreno
+    float       max_hover;
+    float       min_clearance;  // Folga mínima entre a base do porco e o terreno, ao longo de toda a curva
+    float       min_period;     // Faixa de duração de uma ida e volta, em segundos
+    float       max_period;
+    int         balloon_count;  // Quantos balões o porco carrega
+    float       balloon_scale;  // Escala do modelo do balão
+    float       balloon_attach; // Altura do ponto onde os fios se prendem, no modelo do porco (de raio 1)
+    float       balloon_splay;  // Inclinação de cada balão para fora, em radianos, quando há mais de um
+    glm::vec3   balloon_color;  // Cor dos balões, no espaço sRGB
+    float       speed_boost;    // Velocidade ganha pelo jogador ao coletar o porco, em unidades por segundo
+    int         effect;         // Efeito especial ao ser coletado (EFFECT_*, abaixo)
+};
+
+// Efeitos especiais dos coletáveis (veja UpdatePowerUps())
+#define EFFECT_NONE  0
+#define EFFECT_SPEED 1 // Chuck: aumenta a velocidade base do jogador por um tempo, com os cantos da tela em amarelo
+#define EFFECT_BIG   2 // Bomb: o jogador fica maior por um tempo, com a esfera de colisão proporcionalmente maior
+
+#define SMALL_PIG      0
+#define BIG_PIG        1
+#define CHUCK          2
+#define BOMB           3
+#define NUM_PIG_KINDS  4
+
+// Faixa de alturas comum a todos os coletáveis: os pontos de controle da
+// curva de cada um ficam entre MIN e MAX_HOVER acima do terreno (além do
+// raio), e a curva inteira mantém pelo menos MIN_CLEARANCE de folga.
+#define COLLECTIBLE_MIN_HOVER     1.5f
+#define COLLECTIBLE_MAX_HOVER     8.0f
+#define COLLECTIBLE_MIN_CLEARANCE 1.0f
+
+const PigKind g_PigKinds[NUM_PIG_KINDS] =
+{
+    // Todos os tipos voam na mesma faixa de alturas (COLLECTIBLE_*_HOVER e
+    // COLLECTIBLE_MIN_CLEARANCE); o que muda entre eles é a raridade
+    // (spacing), além do tamanho, dos balões e do efeito.
+    //
+    // Porco pequeno: o mais comum, com um balão vermelho
+    { "pig",     6, 1, 0.6f,  25.0f,  8.0f, COLLECTIBLE_MIN_HOVER, COLLECTIBLE_MAX_HOVER, COLLECTIBLE_MIN_CLEARANCE, 5.0f,  8.0f, 1, 1.0f,  0.75f, 0.0f, glm::vec3(0.95f, 0.20f, 0.20f), 3.0f, EFFECT_NONE },
+    // Porco grande: mais raro, com três balões azuis
+    { "leonard", 8, 2, 1.1f,  90.0f, 12.0f, COLLECTIBLE_MIN_HOVER, COLLECTIBLE_MAX_HOVER, COLLECTIBLE_MIN_CLEARANCE, 7.0f, 10.0f, 3, 1.15f, 0.70f, 0.5f, glm::vec3(0.20f, 0.45f, 0.95f), 6.0f, EFFECT_NONE },
+    // Chuck: raro, sem balões. Dá um impulso imediato e, por um tempo,
+    // aumenta a velocidade base do jogador.
+    { "chuck",  10, 3, 0.7f, 140.0f, 18.0f, COLLECTIBLE_MIN_HOVER, COLLECTIBLE_MAX_HOVER, COLLECTIBLE_MIN_CLEARANCE, 4.0f,  6.0f, 0, 1.0f,  0.0f,  0.0f, glm::vec3(0.0f), 2.0f, EFFECT_SPEED },
+    // Bomb: o mais raro, sem balões. Deixa o jogador maior por um tempo.
+    { "bomb",   11, 4, 0.9f, 170.0f, 14.0f, COLLECTIBLE_MIN_HOVER, COLLECTIBLE_MAX_HOVER, COLLECTIBLE_MIN_CLEARANCE, 6.0f,  9.0f, 0, 1.0f,  0.0f,  0.0f, glm::vec3(0.0f), 0.0f, EFFECT_BIG },
+};
+
+#define PIG_EDGE_MARGIN   3.0f   // Distância mínima entre a curva e a borda da faixa
+#define PIG_TURN_WIDTH    0.3f   // Largura da virada nas pontas da curva (veja PigModelMatrix())
+#define PIGS_BEHIND       40.0f  // Desenhamos os porcos até esta distância atrás do jogador ...
+#define PIGS_AHEAD        100.0f // ... e até esta distância à frente (além da neblina)
+
+// Efeitos especiais ativos (veja UpdatePowerUps())
+#define CHUCK_DURATION     8.0f  // Duração do efeito do Chuck, em segundos
+#define CHUCK_SPEED_MARGIN 5.0f  // Durante o efeito do Chuck, a velocidade base vira a velocidade na coleta mais esta margem ...
+#define CHUCK_NO_GAIN_SPEED 40.0f // ... que diminui linearmente com a velocidade na coleta, chegando a zero nesta velocidade
+#define CHUCK_RAMP_RATE    3.0f  // Taxa (1/s) com que a velocidade base sobe até a do Chuck
+#define CHUCK_GLOW_FADE    1.0f  // Nos últimos segundos do efeito, o amarelo dos cantos da tela desaparece
+#define BOMB_DURATION      10.0f // Duração do efeito do Bomb, em segundos
+#define BOMB_SCALE         3.0f  // Fator de aumento do raio do jogador durante o efeito do Bomb
+#define BOMB_GROW_RATE     4.0f  // Taxa (1/s) com que o raio se aproxima do raio desejado
+
+float g_ChuckTimeLeft = 0.0f; // Tempo restante do efeito do Chuck (0 se inativo)
+float g_ChuckMinSpeed  = 0.0f; // Velocidade base desejada durante o efeito do Chuck (veja CollectPigs())
+float g_BombTimeLeft  = 0.0f; // Tempo restante do efeito do Bomb (0 se inativo)
+
+void UpdatePowerUps(float delta_t);
+void DrawSpeedGlow();
+
+// Partículas de terra: enquanto o jogador dá dash no chão (dive, com o botão
+// esquerdo do mouse, apoiado no terreno), torrões de terra são jogados para
+// trás e para cima a partir do ponto de contato. Cada partícula é um ponto
+// com velocidade, que cai sob a gravidade, e é desenhada como um billboard
+// redondo que encolhe e desaparece ao fim da vida. Veja UpdateDirtParticles()
+// e DrawDirtParticles().
+#define DIRT_MAX_PARTICLES   400
+#define DIRT_BASE_RATE       20.0f // Partículas emitidas por segundo, parado ...
+#define DIRT_RATE_PER_SPEED  2.0f  // ... mais estas por unidade de velocidade
+#define DIRT_GRAVITY         14.0f
+#define DIRT_MIN_LIFETIME    0.5f
+#define DIRT_MAX_LIFETIME    0.9f
+
+struct DirtParticle
+{
+    glm::vec4 position;
+    glm::vec4 velocity;
+    float     age;       // Tempo desde a emissão, em segundos
+    float     lifetime;  // Tempo total de vida
+    float     size;      // Meia largura do billboard ao nascer
+};
+
+std::vector<DirtParticle> g_DirtParticles;
+float g_DirtEmitAccumulator = 0.0f; // Fração de partícula ainda não emitida (a taxa não é inteira por quadro)
+
+#define LANDING_DUST_BASE       8     // Partículas levantadas por qualquer pouso ...
+#define LANDING_DUST_PER_IMPACT 2.0f  // ... mais estas por unidade/s de velocidade de impacto (contra o chão)
+#define LANDING_DUST_MAX        60
+
+void UpdateDirtParticles(float delta_t);
+void DrawDirtParticles(glm::mat4 view);
+void EmitLandingDust(float contact_x, float contact_z, float impact_speed);
+
+float g_CollectibleTime = 0.0f; // Tempo que controla o movimento dos coletáveis. Para no fim de jogo, como o resto da simulação.
+
+// Porcos já coletados nesta partida, como pares (tipo, vaga). Como os porcos
+// não ficam guardados na memória (são recalculados a cada quadro), é este
+// conjunto que faz um porco coletado sumir. Veja CollectPigs().
+std::set< std::pair<int,int> > g_CollectedPigs;
+
+#define PIG_HIT_FRACTION    0.8f  // Raio de colisão do porco, em fração do raio desenhado (o modelo não preenche toda a esfera que o contém)
+#define BALLOON_BODY_CENTER 1.70f // Altura do centro do corpo do balão, no modelo do balão
+#define BALLOON_HIT_RADIUS  0.5f  // Raio de colisão do balão, no modelo do balão: vale para o corpo e também para o fio
+
+// Balões presos em cima dos porcos (data/balloon.obj, com a origem no ponto
+// onde o fio se prende). Veja BalloonModelMatrix().
+#define BALLOON_DRAG          0.05f // Inclinação do balão, em radianos, por unidade de velocidade do porco
+#define BALLOON_WOBBLE        0.06f // Amplitude do balanço do balão, em radianos
+#define BALLOON_MAX_TILT      0.7f  // Inclinação máxima do balão, em radianos
+
+GLint g_time_uniform; // Variável "time" em shader_fragment.glsl: anima o pulso do amarelo do Chuck
+GLint g_object_color_uniform; // Variável "object_color_srgb" em shader_fragment.glsl: cor dos objetos sem textura
+
+float     PigRandom(const PigKind& kind, int pig, int k);
+void      PigControlPoints(const PigKind& kind, int pig, glm::vec4 P[4]);
+glm::vec4 CubicBezier(const glm::vec4 P[4], float t);
+glm::vec4 CubicBezierDerivative(const glm::vec4 P[4], float t);
+float     PigCurveParameter(const PigKind& kind, int pig, float* dt_dtime, float* phase);
+glm::mat4 PigModelMatrix(const PigKind& kind, int pig);
+glm::mat4 BalloonModelMatrix(const PigKind& kind, int pig, int balloon);
+void      VisiblePigs(const PigKind& kind, int* first, int* last);
+void      DrawPigs(bool shadow_pass);
+bool      PigCollected(int kind_index, int pig);
+float     PointSegmentDistance(glm::vec4 p, glm::vec4 a, glm::vec4 b);
+float     SegmentSegmentDistance(glm::vec4 p1, glm::vec4 q1, glm::vec4 p2, glm::vec4 q2);
+void      CollectPigs(glm::vec4 previous_position);
+void      DrawVirtualObjectGeometry(const char* object_name);
+
 // Variável que controla o tipo de projeção utilizada: perspectiva ou ortográfica.
 bool g_UsePerspectiveProjection = true;
 
-// Variável que controla se o texto informativo será mostrado na tela.
-bool g_ShowInfoText = true;
+// Variável que controla se o texto informativo (velocidades, barra do sol,
+// FPS, ...) será mostrado na tela: só enquanto a tecla TAB estiver
+// pressionada. Sem ele, a tela mostra apenas a distância percorrida, que é a
+// pontuação do jogo (veja TextRendering_ShowDistance()).
+bool g_ShowInfoText = false;
+
+// Posição e tamanho da janela antes de entrar em tela cheia, para que ela
+// volte ao mesmo lugar ao sair. Veja ToggleFullscreen().
+int g_WindowedX = 0, g_WindowedY = 0, g_WindowedWidth = 800, g_WindowedHeight = 600;
+
+void ToggleFullscreen(GLFWwindow* window);
 
 // Variáveis que definem um programa de GPU (shaders). Veja função LoadShadersFromFiles().
 GLuint g_GpuProgramID = 0;
@@ -466,15 +675,36 @@ int main(int argc, char* argv[])
     LoadTextureImage("../../data/red_brick_diff_1k.jpg");      // TextureImage0
     LoadTextureImage("../../data/rocky_terrain_02_diff_1k.jpg"); // TextureImage1
     LoadTextureImage("../../data/red_texture.png");            // TextureImage2
+    LoadTextureImage("../../data/pig_texture.png");            // TextureImage3
+    LoadTextureImage("../../data/leonard_texture.png");        // TextureImage4
+    LoadTextureImage("../../data/chuck_texture.png");          // TextureImage5
+    LoadTextureImage("../../data/bomb_texture.png");           // TextureImage6
 
     // Construímos a representação de objetos geométricos através de malhas de triângulos
     ObjModel redmodel("../../data/red.obj");
     ComputeNormals(&redmodel);
     BuildTrianglesAndAddToVirtualScene(&redmodel);
 
-    ObjModel bunnymodel("../../data/bunny.obj");
-    ComputeNormals(&bunnymodel);
-    BuildTrianglesAndAddToVirtualScene(&bunnymodel);
+    ObjModel pigmodel("../../data/pig.obj");
+    ComputeNormals(&pigmodel);
+    BuildTrianglesAndAddToVirtualScene(&pigmodel);
+
+    ObjModel bigpigmodel("../../data/leonard.obj");
+    ComputeNormals(&bigpigmodel);
+    BuildTrianglesAndAddToVirtualScene(&bigpigmodel);
+
+    ObjModel chuckmodel("../../data/chuck.obj");
+    ComputeNormals(&chuckmodel);
+    BuildTrianglesAndAddToVirtualScene(&chuckmodel);
+
+    ObjModel bombmodel("../../data/bomb.obj");
+    ComputeNormals(&bombmodel);
+    BuildTrianglesAndAddToVirtualScene(&bombmodel);
+
+    ObjModel balloonmodel("../../data/balloon.obj"); // Dois objetos: "balloon" e "balloon_string"
+    ComputeNormals(&balloonmodel);
+    BuildTrianglesAndAddToVirtualScene(&balloonmodel);
+
 
     ObjModel planemodel("../../data/plane.obj");
     ComputeNormals(&planemodel);
@@ -500,6 +730,18 @@ int main(int argc, char* argv[])
 
     // Inicializamos o código para renderização de texto.
     TextRendering_Init();
+    TextRendering_LoadDisplayFont("../../data/feast_of_flesh.ttf");
+
+    // Inicializamos o áudio: um efeito sonoro por tipo de coletável (o slot
+    // de cada som é o índice do tipo em g_PigKinds) e a música de fundo.
+    if (Audio_Init())
+    {
+        Audio_LoadSound(SMALL_PIG, "../../data/sounds/small_pig.mp3");
+        Audio_LoadSound(BIG_PIG,   "../../data/sounds/big_pig.mp3");
+        Audio_LoadSound(CHUCK,     "../../data/sounds/chuck.mp3");
+        Audio_LoadSound(BOMB,      "../../data/sounds/bomb.mp3");
+        Audio_PlayMusic("../../data/sounds/music.mp3", MUSIC_VOLUME);
+    }
 
     // Criamos o framebuffer e a textura do shadow map.
     ShadowMap_Init();
@@ -528,14 +770,20 @@ int main(int argc, char* argv[])
         // continua respondendo ao mouse.
         if (!g_GameOver)
         {
+            glm::vec4 previous_position = glm::vec4(g_PlayerX, g_PlayerY, g_PlayerZ, 1.0f);
             UpdatePlayer(delta_t);
             UpdatePlayerOrientation(delta_t);
+            UpdateDirtParticles(delta_t);
+            g_CollectibleTime += delta_t;
+            g_ElapsedTime     += delta_t;
+            CollectPigs(previous_position);
 
             // Se o jogador acabou de cair da faixa, o jogo já acabou neste
             // quadro, e o sol não deve mais se mover (nem trocar a mensagem).
             if (!g_GameOver)
                 UpdateSun(delta_t);
         }
+        UpdateMusic(delta_t);
 
         // As cores do céu e da luz dependem da altura do sol (veja SunColors()).
         glm::vec3 sky_color, sun_color;
@@ -616,8 +864,22 @@ int main(int argc, char* argv[])
         {
             // Projeção Perspectiva.
             // Para definição do field of view (FOV), veja slides 205-215 do documento Aula_09_Projecoes.pdf.
-            float field_of_view = 3.141592 / 3.0f;
-            projection = Matrix_Perspective(field_of_view, g_ScreenRatio, nearplane, farplane);
+            //
+            // O FOV aumenta com a velocidade do jogador: em alta velocidade,
+            // a câmera mostra mais da cena, e os objetos próximos parecem
+            // passar mais rápido pelas bordas da tela. O valor desejado vai do
+            // FOV mínimo ao máximo conforme a velocidade vai de
+            // CAMERA_FOV_SPEED_MIN a CAMERA_FOV_SPEED_MAX, com uma curva
+            // suave (smoothstep) nas pontas. O FOV usado se aproxima dele
+            // exponencialmente, para que uma mudança brusca de velocidade
+            // (um pouso, um porco coletado) não cause um salto na imagem.
+            float speed_fraction = (g_PlayerSpeed - CAMERA_FOV_SPEED_MIN) / (CAMERA_FOV_SPEED_MAX - CAMERA_FOV_SPEED_MIN);
+            speed_fraction = std::max(0.0f, std::min(1.0f, speed_fraction));
+            speed_fraction = speed_fraction * speed_fraction * (3.0f - 2.0f * speed_fraction);
+            float target_fov = CAMERA_FOV_MIN + (CAMERA_FOV_MAX - CAMERA_FOV_MIN) * speed_fraction;
+            g_CameraFieldOfView += (target_fov - g_CameraFieldOfView) * std::min(1.0f, CAMERA_FOV_RATE * delta_t);
+
+            projection = Matrix_Perspective(g_CameraFieldOfView, g_ScreenRatio, nearplane, farplane);
         }
         else
         {
@@ -660,6 +922,13 @@ int main(int argc, char* argv[])
         #define TERRAIN 3
         #define SUN     4
         #define ZZZ     5
+        #define PIG     6
+        #define BALLOON 7
+        #define BIG_PIG_OBJECT 8
+        #define OCEAN   9
+        #define CHUCK_OBJECT 10
+        #define BOMB_OBJECT  11
+        #define SPEED_GLOW   12
 
         // Enviamos para a GPU a direção da luz do sol e as cores que
         // dependem da sua altura. Veja "shader_fragment.glsl".
@@ -695,11 +964,8 @@ int main(int argc, char* argv[])
         glUniform1i(g_object_id_uniform, RED);
         DrawVirtualObject("red");
 
-        // Desenhamos o modelo do coelho, parado sobre o terreno no início da pista
-        model = BunnyModelMatrix();
-        glUniformMatrix4fv(g_model_uniform, 1 , GL_FALSE , glm::value_ptr(model));
-        glUniform1i(g_object_id_uniform, BUNNY);
-        DrawVirtualObject("the_bunny");
+        // Desenhamos os porcos próximos do jogador, com seus balões
+        DrawPigs(false);
 
         // Desenhamos o terreno. Seus vértices já estão em coordenadas
         // globais, então a matriz de modelagem é a identidade.
@@ -708,10 +974,29 @@ int main(int argc, char* argv[])
         glUniform1i(g_object_id_uniform, TERRAIN);
         Terrain_Draw();
 
+        // Desenhamos o oceano: o plano "the_plane" (quadrado de lado 2 no
+        // plano XZ, com normal +y) escalado e posicionado na altura
+        // OCEAN_LEVEL, centrado no jogador para que nunca acabe. Suas bordas
+        // ficam além da neblina, então não são vistas.
+        model = Matrix_Translate(g_PlayerX, OCEAN_LEVEL, g_PlayerZ)
+              * Matrix_Scale(OCEAN_HALF_SIZE, 1.0f, OCEAN_HALF_SIZE);
+        glUniformMatrix4fv(g_model_uniform, 1 , GL_FALSE , glm::value_ptr(model));
+        glUniform1i(g_object_id_uniform, OCEAN);
+        DrawVirtualObject("the_plane");
+
         // Desenhamos as letras Z do jogador dormindo. Por serem
         // transparentes, elas são desenhadas depois de todos os objetos opacos.
         if (g_PlayerSleeping)
             DrawSleepingZs(view, player_position);
+
+        // Desenhamos as partículas de terra do dash no chão, também
+        // transparentes.
+        DrawDirtParticles(view);
+
+        // Desenhamos o amarelo nos cantos da tela durante o efeito do Chuck,
+        // por cima de toda a cena. Por último, pois troca as matrizes view e
+        // projection pela identidade.
+        DrawSpeedGlow();
 
         // Imprimimos na tela os ângulos de Euler que controlam a rotação do
         // terceiro cubo.
@@ -725,6 +1010,13 @@ int main(int argc, char* argv[])
 
         // Imprimimos no centro inferior da tela a posição do sol.
         TextRendering_ShowSunPosition(window);
+
+        // Imprimimos no centro superior da tela a distância percorrida, a
+        // pontuação do jogo.
+        TextRendering_ShowDistance(window);
+
+        // Imprimimos no canto superior direito o tempo de partida.
+        TextRendering_ShowClock(window);
 
         // Na tela de fim de jogo, imprimimos a mensagem no centro da tela.
         if (g_GameOver)
@@ -750,6 +1042,7 @@ int main(int argc, char* argv[])
     }
 
     // Finalizamos o uso dos recursos do sistema operacional
+    Audio_Shutdown();
     glfwTerminate();
 
     // Fim do programa
@@ -769,6 +1062,9 @@ void UpdatePlayer(float delta_t)
 {
     bool diving = g_LeftMouseButtonPressed;
 
+    // Efeitos do Chuck e do Bomb
+    UpdatePowerUps(delta_t);
+
     // Em alta velocidade, o jogador poderia se deslocar mais que o próprio
     // raio em um único quadro e atravessar o terreno sem que a colisão fosse
     // detectada. Por isso dividimos o quadro em passos menores, de forma que
@@ -785,10 +1081,10 @@ void UpdatePlayer(float delta_t)
             UpdatePlayerInAir(step, diving);
     }
 
-    // O jogador caiu da faixa: o jogo acaba, com a mesma tela de fim de jogo
+    // O jogador caiu da faixa e tocou o oceano: o jogo acaba, com a mesma tela de fim de jogo
     // do pôr do sol, mas com outra mensagem. A simulação congela até o
     // jogador pressionar R, que reinicia com um terreno novo.
-    if (g_PlayerY < PLAYER_FALL_RESET_HEIGHT)
+    if (g_PlayerY - g_PlayerRadius < OCEAN_LEVEL)
     {
         g_GameOver = true;
         g_GameOverMessage = "Tomou banho";
@@ -799,6 +1095,20 @@ void UpdatePlayer(float delta_t)
 // Reinicia a simulação: gera um terreno novo, com a próxima semente, e
 // coloca o jogador de volta no início, parado na velocidade mínima e com o
 // rumo em +x. A câmera volta para trás do jogador.
+// Ajusta a música de acordo com a velocidade do jogador: mais devagar quando
+// ele está lento, normal quando ele está rápido. O nível é
+// suavizado para que pequenas oscilações de velocidade não sejam audíveis.
+void UpdateMusic(float delta_t)
+{
+    float target = (g_PlayerSpeed - PLAYER_MIN_SPEED) / (MUSIC_FULL_PLAYER_SPEED - PLAYER_MIN_SPEED);
+    target = std::max(0.0f, std::min(target, 1.0f));
+
+    g_MusicLevel += (target - g_MusicLevel) * (1.0f - expf(-MUSIC_SMOOTHING_RATE * delta_t));
+
+    float rate = MUSIC_MIN_RATE + (1.0f - MUSIC_MIN_RATE) * g_MusicLevel;
+    Audio_SetMusicSpeed(rate);
+}
+
 void ResetGame()
 {
     Terrain_Reset(++g_TerrainSeed);
@@ -817,17 +1127,24 @@ void ResetGame()
 
     g_SunAngle = SUN_START_ANGLE;
     g_SunPreviousPlayerX = g_PlayerX; // O jogador voltou ao início: isso não conta como recuo
-    g_DistanceTraveled   = 0.0f;      // A dificuldade também volta ao início
+    g_DistanceTraveled   = 0.0f;
+    g_ElapsedTime        = 0.0f;      // A dificuldade e o relógio também voltam ao início
     g_GameOver           = false;
     g_PlayerSleeping     = false;
+    g_CollectedPigs.clear();             // Os porcos voltam a aparecer
+    g_ChuckTimeLeft = 0.0f;              // Os efeitos especiais acabam
+    g_PlayerMinSpeed = PLAYER_MIN_SPEED;
+    g_BombTimeLeft  = 0.0f;
+    g_PlayerRadius  = PLAYER_BASE_RADIUS;
+    g_DirtParticles.clear();
 }
 
 // Taxa com que o sol avança para oeste, em radianos por segundo. Cresce
-// linearmente com a distância percorrida, de SUN_START_TIME_RATE até
-// SUN_MAX_TIME_RATE, e fica constante depois de SUN_RAMP_DISTANCE.
+// linearmente com o tempo de partida, de SUN_START_TIME_RATE até
+// SUN_MAX_TIME_RATE, e fica constante depois de SUN_RAMP_TIME segundos.
 float SunTimeRate()
 {
-    float progress = std::min(1.0f, g_DistanceTraveled / SUN_RAMP_DISTANCE);
+    float progress = std::min(1.0f, g_ElapsedTime / SUN_RAMP_TIME);
     return SUN_START_TIME_RATE + (SUN_MAX_TIME_RATE - SUN_START_TIME_RATE) * progress;
 }
 
@@ -836,7 +1153,7 @@ float SunTimeRate()
 // g_PlayerForward, +y (topo) vai para g_PlayerUp e +z (direita) vai para o
 // produto vetorial dos dois. Veja a mudança de coordenadas nos slides do
 // documento Aula_08_Sistemas_de_Coordenadas.pdf. O modelo tem raio 1, como a
-// esfera de colisão de raio PLAYER_RADIUS. Usada tanto na passada normal
+// esfera de colisão de raio g_PlayerRadius. Usada tanto na passada normal
 // quanto na passada de sombras, para que a sombra coincida com o objeto.
 glm::mat4 PlayerModelMatrix()
 {
@@ -849,14 +1166,414 @@ glm::mat4 PlayerModelMatrix()
                f.z , u.z , w.z , g_PlayerZ ,
                0.0f, 0.0f, 0.0f, 1.0f
            )
-         * Matrix_Scale(PLAYER_RADIUS, PLAYER_RADIUS, PLAYER_RADIUS);
+         * Matrix_Scale(g_PlayerRadius, g_PlayerRadius, g_PlayerRadius);
 }
 
-// Matriz de modelagem do coelho, parado sobre o terreno no início da pista
-glm::mat4 BunnyModelMatrix()
+// Número pseudoaleatório em [0,1], porém determinístico, associado ao porco
+// "pig" do tipo "kind" e à semente do terreno. "k" diferencia os sorteios de
+// cada propriedade do porco (posição, direção, altura, ...).
+float PigRandom(const PigKind& kind, int pig, int k)
 {
-    return Matrix_Translate(1.0f, TerrainHeight(1.0f, -3.0f) + 1.0f, -3.0f)
-         * Matrix_Rotate_Y(g_AngleY + (float)glfwGetTime() * 0.1f);
+    unsigned int h = (unsigned int)pig * 2654435761u + (unsigned int)k * 2246822519u
+                   + g_TerrainSeed * 3266489917u + kind.layer * 668265263u;
+    h = (h ^ (h >> 15)) * 2246822519u;
+    h = (h ^ (h >> 13)) * 3266489917u;
+    h = h ^ (h >> 16);
+    return (h & 0xFFFF) / 65535.0f;
+}
+
+// Curva de Bézier cúbica: B(t) = (1-t)³P0 + 3t(1-t)²P1 + 3t²(1-t)P2 + t³P3.
+// Veja o documento Aula_16_Curvas_e_Superficies.pdf.
+glm::vec4 CubicBezier(const glm::vec4 P[4], float t)
+{
+    float s = 1.0f - t;
+    return s*s*s*P[0] + 3.0f*t*s*s*P[1] + 3.0f*t*t*s*P[2] + t*t*t*P[3];
+}
+
+// Derivada da curva de Bézier cúbica em relação a t, que dá a direção
+// tangente à curva: B'(t) = 3(1-t)²(P1-P0) + 6t(1-t)(P2-P1) + 3t²(P3-P2).
+glm::vec4 CubicBezierDerivative(const glm::vec4 P[4], float t)
+{
+    float s = 1.0f - t;
+    return 3.0f*s*s*(P[1]-P[0]) + 6.0f*t*s*(P[2]-P[1]) + 3.0f*t*t*(P[3]-P[2]);
+}
+
+// Pontos de controle da curva de Bézier cúbica do porco "pig" do tipo "kind".
+//
+// As pontas P0 e P3 ficam a "curve_length" de distância uma da outra, em uma
+// direção horizontal sorteada, ao redor de um centro sorteado dentro da vaga
+// do porco. P1 e P2 ficam a 1/3 e a 2/3 do caminho entre elas, deslocados
+// lateralmente por valores sorteados: é isso que encurva a trajetória. Como
+// uma curva de Bézier fica sempre dentro do fecho convexo dos seus pontos de
+// controle, mantendo os quatro dentro da faixa, a curva inteira fica dentro
+// dela.
+//
+// Cada ponto de controle fica a uma altura sorteada acima do terreno
+// embaixo dele. Mesmo assim, entre os pontos o terreno pode subir (um morro
+// no meio do caminho). Por isso amostramos a curva, medimos a menor folga
+// entre o porco e o terreno, e, se ela for menor que "min_clearance",
+// elevamos os quatro pontos igualmente. Isso eleva a curva inteira, pois
+// deslocar todos os pontos de controle desloca a curva do mesmo tanto.
+void PigControlPoints(const PigKind& kind, int pig, glm::vec4 P[4])
+{
+    float half_width = TerrainHalfWidth() - PIG_EDGE_MARGIN;
+    float L = kind.curve_length;
+
+    float center_x = kind.spacing * (pig + 0.5f*(PigRandom(kind, pig, 0) - 0.5f));
+    float center_z = (2.0f*PigRandom(kind, pig, 1) - 1.0f) * (half_width - L);
+    float angle    = 2.0f * 3.141592f * PigRandom(kind, pig, 2);
+
+    glm::vec4 center = glm::vec4(center_x, 0.0f, center_z, 1.0f);
+    glm::vec4 chord  = glm::vec4(cosf(angle), 0.0f, sinf(angle), 0.0f); // Direção de P0 para P3
+    glm::vec4 side   = glm::vec4(-chord.z, 0.0f, chord.x, 0.0f);        // Direção lateral, perpendicular
+
+    P[0] = center - chord * (L/2.0f);
+    P[3] = center + chord * (L/2.0f);
+    P[1] = P[0] + chord * (L/3.0f) + side * ((2.0f*PigRandom(kind, pig, 3) - 1.0f) * L/2.0f);
+    P[2] = P[3] - chord * (L/3.0f) + side * ((2.0f*PigRandom(kind, pig, 4) - 1.0f) * L/2.0f);
+
+    for (int k = 0; k < 4; ++k)
+    {
+        float hover = kind.min_hover + (kind.max_hover - kind.min_hover) * PigRandom(kind, pig, 5 + k);
+        P[k].y = TerrainHeight(P[k].x, P[k].z) + kind.radius + hover;
+    }
+
+    float min_clearance = 1e9f;
+    for (int i = 0; i <= 24; ++i)
+    {
+        glm::vec4 b = CubicBezier(P, i / 24.0f);
+        min_clearance = std::min(min_clearance, b.y - kind.radius - TerrainHeight(b.x, b.z));
+    }
+    if (min_clearance < kind.min_clearance)
+        for (int k = 0; k < 4; ++k)
+            P[k].y += kind.min_clearance - min_clearance;
+}
+
+// Parâmetro t da curva do porco no instante atual. O parâmetro varia com o
+// tempo como t = (1 - cos(fase))/2: vai de 0 a 1 e volta a 0 a cada período.
+// Também retorna a fase e dt/dtempo, a taxa de variação de t, usada para obter
+// a velocidade do porco: v = B'(t) * dt/dtempo.
+float PigCurveParameter(const PigKind& kind, int pig, float* dt_dtime, float* phase)
+{
+    float period = kind.min_period + (kind.max_period - kind.min_period) * PigRandom(kind, pig, 9);
+    *phase    = 2.0f * 3.141592f * (g_CollectibleTime / period + PigRandom(kind, pig, 10));
+    *dt_dtime = 0.5f * sinf(*phase) * 2.0f * 3.141592f / period;
+    return 0.5f - 0.5f * cosf(*phase);
+}
+
+// Matriz de modelagem do porco, que vai e volta ao longo da sua curva.
+//
+// Como dt/dtempo é proporcional a sen(fase), a velocidade diminui suavemente
+// até zero nas pontas da curva, onde o porco dá a volta.
+//
+// O porco olha na direção em que se move: a tangente à curva, B'(t), quando
+// t cresce, ou a oposta, quando t decresce. Nas pontas o sentido se inverte;
+// para que o porco não vire de uma vez, sua direção horizontal gira 180
+// graus gradualmente enquanto sen(fase) está perto de zero, e a inclinação
+// (subindo ou descendo a curva) passa por zero no meio da virada.
+glm::mat4 PigModelMatrix(const PigKind& kind, int pig)
+{
+    glm::vec4 P[4];
+    PigControlPoints(kind, pig, P);
+
+    float dt_dtime, phase;
+    float t = PigCurveParameter(kind, pig, &dt_dtime, &phase);
+
+    // Sentido do movimento, suavizado: +1 quando t cresce, -1 quando t
+    // decresce, e passando por 0 nas pontas da curva.
+    float x = std::max(-1.0f, std::min(1.0f, sinf(phase) / PIG_TURN_WIDTH));
+    float direction = x * (1.5f - 0.5f*x*x); // Suaviza o início e o fim da virada
+
+    glm::vec4 position = CubicBezier(P, t);
+    glm::vec4 tangent  = CubicBezierDerivative(P, t);
+
+    // Direção horizontal da tangente, girada em torno do eixo y por um
+    // ângulo que vai de 0 (indo) a 180 graus (voltando).
+    float horizontal = sqrtf(tangent.x*tangent.x + tangent.z*tangent.z);
+    float hx = tangent.x / horizontal;
+    float hz = tangent.z / horizontal;
+    float turn = 0.5f * 3.141592f * (1.0f - direction);
+    float fx =  hx*cosf(turn) + hz*sinf(turn);
+    float fz = -hx*sinf(turn) + hz*cosf(turn);
+
+    // Inclinação da tangente, invertida quando o porco volta pela curva
+    float pitch = atanf(tangent.y / horizontal) * direction;
+
+    glm::vec4 forward = glm::vec4(cosf(pitch)*fx, sinf(pitch), cosf(pitch)*fz, 0.0f);
+    glm::vec4 right   = crossproduct(forward, glm::vec4(0.0f, 1.0f, 0.0f, 0.0f));
+    right = right / norm(right);
+    glm::vec4 up = crossproduct(right, forward);
+
+    // Como na matriz do jogador, as colunas da rotação são as imagens dos
+    // eixos do modelo: +x (frente) vai para forward, +y (topo) para up e
+    // +z para o produto vetorial dos dois.
+    glm::vec4 w = crossproduct(forward, up);
+    return Matrix(
+               forward.x , up.x , w.x , position.x ,
+               forward.y , up.y , w.y , position.y ,
+               forward.z , up.z , w.z , position.z ,
+               0.0f      , 0.0f , 0.0f, 1.0f
+           )
+         * Matrix_Scale(kind.radius, kind.radius, kind.radius);
+}
+
+// Matriz de modelagem do balão número "balloon" do porco.
+//
+// Os balões ficam presos em cima do porco, mas não giram com ele: seu eixo
+// vertical parte do eixo y global e se inclina um pouco. A inclinação tem
+// três partes:
+//   - quando há mais de um balão, cada um se abre para fora, em direções
+//     igualmente espaçadas ao redor do ponto onde os fios se prendem, para
+//     que não fiquem um dentro do outro;
+//   - o arrasto do ar, que empurra o topo do balão para trás,
+//     proporcionalmente à velocidade horizontal do porco;
+//   - um balanço lento, diferente para cada balão, para que ele não pareça
+//     rígido.
+// O resultado é um vetor horizontal d (a direção e o tamanho da inclinação,
+// em radianos). Girar em torno do eixo y × d inclina o topo do balão na
+// direção de d (regra da mão direita; veja Matrix_Rotate()).
+glm::mat4 BalloonModelMatrix(const PigKind& kind, int pig, int balloon)
+{
+    // Ponto onde os fios se prendem: em cima do porco, nas coordenadas do modelo
+    glm::vec4 attach = PigModelMatrix(kind, pig) * glm::vec4(0.0f, kind.balloon_attach, 0.0f, 1.0f);
+
+    glm::vec4 P[4];
+    PigControlPoints(kind, pig, P);
+    float dt_dtime, phase;
+    float t = PigCurveParameter(kind, pig, &dt_dtime, &phase);
+    glm::vec4 velocity = CubicBezierDerivative(P, t) * dt_dtime;
+
+    float splay_angle = 2.0f * 3.141592f * ((float)balloon / kind.balloon_count + PigRandom(kind, pig, 11));
+    float splay = (kind.balloon_count > 1) ? kind.balloon_splay : 0.0f;
+
+    float wobble_x = BALLOON_WOBBLE * sinf(1.3f*g_CollectibleTime + 6.0f*PigRandom(kind, pig, 12 + 2*balloon));
+    float wobble_z = BALLOON_WOBBLE * sinf(1.1f*g_CollectibleTime + 6.0f*PigRandom(kind, pig, 13 + 2*balloon));
+
+    glm::vec4 tilt = glm::vec4(splay*cosf(splay_angle) - velocity.x*BALLOON_DRAG + wobble_x, 0.0f,
+                               splay*sinf(splay_angle) - velocity.z*BALLOON_DRAG + wobble_z, 0.0f);
+
+    glm::mat4 model = Matrix_Translate(attach.x, attach.y, attach.z);
+    float angle = norm(tilt);
+    if (angle > 1e-4f)
+    {
+        glm::vec4 axis = crossproduct(glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), tilt);
+        model = model * Matrix_Rotate(std::min(angle, BALLOON_MAX_TILT), axis);
+    }
+    return model * Matrix_Scale(kind.balloon_scale, kind.balloon_scale, kind.balloon_scale);
+}
+
+// Intervalo de porcos do tipo "kind" (números das vagas) próximos do
+// jogador, que devem ser desenhados.
+void VisiblePigs(const PigKind& kind, int* first, int* last)
+{
+    *first = (int)floorf((g_PlayerX - PIGS_BEHIND) / kind.spacing);
+    *last  = (int)floorf((g_PlayerX + PIGS_AHEAD) / kind.spacing);
+}
+
+// Indica se o porco da vaga "pig", do tipo de índice "kind_index", já foi
+// coletado nesta partida.
+bool PigCollected(int kind_index, int pig)
+{
+    return g_CollectedPigs.count(std::make_pair(kind_index, pig)) > 0;
+}
+
+// Distância do ponto p ao segmento de reta de a até b: projetamos p na reta,
+// limitamos a projeção ao segmento e medimos a distância até esse ponto.
+float PointSegmentDistance(glm::vec4 p, glm::vec4 a, glm::vec4 b)
+{
+    glm::vec4 ab = b - a;
+    float length2 = dotproduct(ab, ab);
+    float t = (length2 > 0.0f) ? std::max(0.0f, std::min(1.0f, dotproduct(p - a, ab) / length2)) : 0.0f;
+    return norm(p - (a + ab * t));
+}
+
+// Menor distância entre os segmentos p1q1 e p2q2. Escrevemos os pontos dos
+// segmentos como p1 + s*d1 e p2 + t*d2, com s e t em [0,1], e minimizamos a
+// distância entre eles: primeiro sem limites (sistema linear 2x2), depois
+// limitando s e t ao intervalo e recalculando o outro parâmetro.
+float SegmentSegmentDistance(glm::vec4 p1, glm::vec4 q1, glm::vec4 p2, glm::vec4 q2)
+{
+    const float eps = 1e-8f;
+    glm::vec4 d1 = q1 - p1;
+    glm::vec4 d2 = q2 - p2;
+    glm::vec4 r  = p1 - p2;
+    float a = dotproduct(d1, d1);
+    float e = dotproduct(d2, d2);
+    float f = dotproduct(d2, r);
+    float s, t;
+
+    if (a <= eps && e <= eps)
+        return norm(r);
+
+    if (a <= eps)
+    {
+        s = 0.0f;
+        t = std::max(0.0f, std::min(1.0f, f / e));
+    }
+    else
+    {
+        float c = dotproduct(d1, r);
+        if (e <= eps)
+        {
+            t = 0.0f;
+            s = std::max(0.0f, std::min(1.0f, -c / a));
+        }
+        else
+        {
+            float b = dotproduct(d1, d2);
+            float denom = a*e - b*b; // zero quando os segmentos são paralelos
+            s = (denom > eps) ? std::max(0.0f, std::min(1.0f, (b*f - c*e) / denom)) : 0.0f;
+            t = (b*s + f) / e;
+            if (t < 0.0f)
+            {
+                t = 0.0f;
+                s = std::max(0.0f, std::min(1.0f, -c / a));
+            }
+            else if (t > 1.0f)
+            {
+                t = 1.0f;
+                s = std::max(0.0f, std::min(1.0f, (b - c) / a));
+            }
+        }
+    }
+
+    return norm((p1 + d1*s) - (p2 + d2*t));
+}
+
+// Coleta os porcos que o jogador tocou neste quadro: o próprio porco ou um
+// dos seus balões (corpo ou fio). O porco some e o jogador ganha velocidade.
+//
+// O jogador e as partes do porco são tratados como esferas: há colisão
+// quando a distância entre os centros é menor que a soma dos raios. Em vez de
+// testar só a posição atual do jogador, testamos o segmento percorrido por
+// ele desde o quadro anterior: em alta velocidade o jogador anda quase meia
+// unidade por quadro, e poderia atravessar um porco sem nunca estar dentro
+// dele em um quadro.
+//
+// A velocidade ganha vai para a velocidade ao longo do terreno, se o jogador
+// está no chão, ou para a componente horizontal da velocidade, se está no ar
+// (veja UpdatePlayerOnGround() e UpdatePlayerInAir()).
+void CollectPigs(glm::vec4 previous_position)
+{
+    glm::vec4 position = glm::vec4(g_PlayerX, g_PlayerY, g_PlayerZ, 1.0f);
+
+    for (int k = 0; k < NUM_PIG_KINDS; ++k)
+    {
+        const PigKind& kind = g_PigKinds[k];
+        int first, last;
+        VisiblePigs(kind, &first, &last);
+
+        for (int pig = first; pig <= last; ++pig)
+        {
+            if (PigCollected(k, pig))
+                continue;
+
+            glm::vec4 pig_center = PigModelMatrix(kind, pig) * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+            bool hit = PointSegmentDistance(pig_center, previous_position, position)
+                     < g_PlayerRadius + PIG_HIT_FRACTION * kind.radius;
+
+            for (int balloon = 0; balloon < kind.balloon_count && !hit; ++balloon)
+            {
+                // O balão inteiro, fio e corpo, é uma cápsula: o segmento que
+                // vai do ponto onde o fio se prende até o centro do corpo,
+                // engrossado pelo raio do corpo. Assim, encostar no fio
+                // conta tanto quanto encostar no balão.
+                glm::mat4 balloon_model  = BalloonModelMatrix(kind, pig, balloon);
+                glm::vec4 string_bottom  = balloon_model * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+                glm::vec4 balloon_center = balloon_model * glm::vec4(0.0f, BALLOON_BODY_CENTER, 0.0f, 1.0f);
+                hit = SegmentSegmentDistance(string_bottom, balloon_center, previous_position, position)
+                    < g_PlayerRadius + BALLOON_HIT_RADIUS * kind.balloon_scale;
+            }
+
+            if (!hit)
+                continue;
+
+            g_CollectedPigs.insert(std::make_pair(k, pig));
+            Audio_PlaySound(k);
+
+            // Velocidade no momento da coleta: ao longo do terreno, no chão,
+            // ou horizontal, no ar (as mesmas limitadas pela velocidade base)
+            float speed_at_collection = g_PlayerOnGround ? g_PlayerSpeed : g_PlayerVH;
+
+            if (g_PlayerOnGround)
+                g_PlayerSpeed += kind.speed_boost;
+            else
+                g_PlayerVH += kind.speed_boost;
+
+            // Efeitos especiais: coletar outro do mesmo tipo reinicia o tempo
+            if (kind.effect == EFFECT_SPEED)
+            {
+                // A base desejada é relativa: a velocidade na coleta mais
+                // uma margem (nunca menor que a de um Chuck ainda ativo).
+                // A base atual parte da velocidade na coleta, para que o
+                // jogador seja empurrado logo, sem esperar ela subir de 3.
+                //
+                // A margem diminui com a velocidade (retornos decrescentes):
+                // é cheia perto da velocidade mínima e zero a partir de
+                // CHUCK_NO_GAIN_SPEED. Assim, pegar Chucks em sequência não
+                // faz a velocidade crescer sem limite.
+                float gain_fraction = 1.0f - speed_at_collection / CHUCK_NO_GAIN_SPEED;
+                gain_fraction = std::max(0.0f, std::min(gain_fraction, 1.0f));
+                float target = speed_at_collection + CHUCK_SPEED_MARGIN * gain_fraction;
+                g_ChuckMinSpeed  = (g_ChuckTimeLeft > 0.0f) ? std::max(g_ChuckMinSpeed, target) : target;
+                g_PlayerMinSpeed = std::max(g_PlayerMinSpeed, speed_at_collection);
+                g_ChuckTimeLeft  = CHUCK_DURATION;
+            }
+            else if (kind.effect == EFFECT_BIG)
+                g_BombTimeLeft = BOMB_DURATION;
+        }
+    }
+}
+
+// Desenha os porcos próximos do jogador, de todos os tipos, com seus balões.
+// Na passada de sombras (veja DrawShadowMap()), usa o programa de GPU das
+// sombras, que só precisa da matriz de modelagem e da geometria.
+void DrawPigs(bool shadow_pass)
+{
+    GLint model_uniform = shadow_pass ? g_shadow_model_uniform : g_model_uniform;
+
+    for (int k = 0; k < NUM_PIG_KINDS; ++k)
+    {
+        const PigKind& kind = g_PigKinds[k];
+        int first, last;
+        VisiblePigs(kind, &first, &last);
+
+        for (int pig = first; pig <= last; ++pig)
+        {
+            if (PigCollected(k, pig))
+                continue;
+
+            glm::mat4 model = PigModelMatrix(kind, pig);
+            glUniformMatrix4fv(model_uniform, 1 , GL_FALSE , glm::value_ptr(model));
+            if (shadow_pass)
+                DrawVirtualObjectGeometry(kind.model_name);
+            else
+            {
+                glUniform1i(g_object_id_uniform, kind.object_id);
+                DrawVirtualObject(kind.model_name);
+            }
+
+            // Os balões: o corpo na cor do tipo de porco, e o fio em branco
+            for (int balloon = 0; balloon < kind.balloon_count; ++balloon)
+            {
+                model = BalloonModelMatrix(kind, pig, balloon);
+                glUniformMatrix4fv(model_uniform, 1 , GL_FALSE , glm::value_ptr(model));
+                if (shadow_pass)
+                {
+                    DrawVirtualObjectGeometry("balloon");
+                    DrawVirtualObjectGeometry("balloon_string");
+                }
+                else
+                {
+                    glUniform1i(g_object_id_uniform, 7); // BALLOON
+                    glUniform3f(g_object_color_uniform, kind.balloon_color.r, kind.balloon_color.g, kind.balloon_color.b);
+                    DrawVirtualObject("balloon");
+                    glUniform3f(g_object_color_uniform, 0.92f, 0.92f, 0.90f);
+                    DrawVirtualObject("balloon_string");
+                }
+            }
+        }
+    }
 }
 
 // Cria o shadow map: uma textura de profundidade e um framebuffer que a usa
@@ -979,9 +1696,7 @@ void DrawShadowMap(GLFWwindow* window, glm::mat4 light_space_matrix)
     glUniformMatrix4fv(g_shadow_model_uniform, 1, GL_FALSE, glm::value_ptr(model));
     DrawVirtualObjectGeometry("red");
 
-    model = BunnyModelMatrix();
-    glUniformMatrix4fv(g_shadow_model_uniform, 1, GL_FALSE, glm::value_ptr(model));
-    DrawVirtualObjectGeometry("the_bunny");
+    DrawPigs(true);
 
     model = Matrix_Identity();
     glUniformMatrix4fv(g_shadow_model_uniform, 1, GL_FALSE, glm::value_ptr(model));
@@ -1017,6 +1732,262 @@ void DrawShadowMap(GLFWwindow* window, glm::mat4 light_space_matrix)
 // suavemente no começo e desaparece suavemente no fim do ciclo.
 static float SmoothStep(float edge0, float edge1, float x); // Definida mais abaixo, junto com SunColors()
 
+// Atualiza os efeitos especiais dos coletáveis:
+//   - Chuck: enquanto o efeito dura, a velocidade base do jogador (o
+//     limite inferior da velocidade, g_PlayerMinSpeed) sobe suavemente até
+//     g_ChuckMinSpeed: a velocidade na coleta mais CHUCK_SPEED_MARGIN.
+//     Como a velocidade nunca fica abaixo da base, o
+//     jogador é puxado para cima dela. Quando o efeito acaba, a base volta
+//     a PLAYER_MIN_SPEED, e a velocidade cai naturalmente (subidas, etc.).
+//     Veja também DrawSpeedGlow().
+//   - Bomb: enquanto o efeito dura, o raio desejado do jogador é
+//     BOMB_SCALE vezes o normal. O raio atual se aproxima do desejado
+//     exponencialmente, para que o jogador cresça e encolha suavemente.
+//     Como g_PlayerRadius é usado tanto no desenho quanto em todos os
+//     testes de colisão (terreno, paredes, coletáveis), a esfera de colisão
+//     cresce na mesma proporção que o modelo.
+void UpdatePowerUps(float delta_t)
+{
+    if (g_ChuckTimeLeft > 0.0f)
+    {
+        g_PlayerMinSpeed += (g_ChuckMinSpeed - g_PlayerMinSpeed) * (1.0f - expf(-CHUCK_RAMP_RATE * delta_t));
+        g_ChuckTimeLeft = std::max(0.0f, g_ChuckTimeLeft - delta_t);
+    }
+    else
+        g_PlayerMinSpeed = PLAYER_MIN_SPEED;
+
+    float target_radius = PLAYER_BASE_RADIUS;
+    if (g_BombTimeLeft > 0.0f)
+    {
+        target_radius = PLAYER_BASE_RADIUS * BOMB_SCALE;
+        g_BombTimeLeft = std::max(0.0f, g_BombTimeLeft - delta_t);
+    }
+    float previous_radius = g_PlayerRadius;
+    g_PlayerRadius += (target_radius - g_PlayerRadius) * (1.0f - expf(-BOMB_GROW_RATE * delta_t));
+
+    // No chão, o centro do jogador fica a um raio do ponto de contato: ao
+    // mudar o raio, ele sobe ou desce junto, para continuar apoiado no
+    // terreno. No ar, o centro fica onde está.
+    if (g_PlayerOnGround && g_PlayerRadius != previous_radius)
+        PlacePlayerOnGround();
+}
+
+// Durante o efeito do Chuck, desenha um degradê amarelo nos quatro cantos
+// da tela, por cima de toda a cena. A intensidade diminui no último segundo
+// do efeito, para que ele não desapareça de repente.
+//
+// Usamos o modelo "the_plane" (quadrado de lado 2 no plano XZ) em
+// coordenadas da tela: com as matrizes view e projection iguais à
+// identidade, a posição dada pela matriz de modelagem já está em NDC, de -1
+// a 1. A matriz de modelagem leva o eixo x do modelo para x da tela e o
+// eixo z do modelo para -y da tela, então o quadrado cobre a tela inteira.
+// O degradê é calculado no Fragment Shader, a partir da posição do
+// fragmento no modelo (veja SPEED_GLOW em "shader_fragment.glsl").
+void DrawSpeedGlow()
+{
+    if (g_ChuckTimeLeft <= 0.0f || g_GameOver)
+        return;
+
+    float intensity = std::min(1.0f, g_ChuckTimeLeft / CHUCK_GLOW_FADE);
+
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    glm::mat4 identity = Matrix_Identity();
+    glm::mat4 model = Matrix(
+        1.0f, 0.0f,  0.0f, 0.0f,
+        0.0f, 0.0f, -1.0f, 0.0f,
+        0.0f, 1.0f,  0.0f, 0.0f,
+        0.0f, 0.0f,  0.0f, 1.0f
+    );
+    glUniformMatrix4fv(g_view_uniform,       1 , GL_FALSE , glm::value_ptr(identity));
+    glUniformMatrix4fv(g_projection_uniform, 1 , GL_FALSE , glm::value_ptr(identity));
+    glUniformMatrix4fv(g_model_uniform,      1 , GL_FALSE , glm::value_ptr(model));
+    glUniform1i(g_object_id_uniform, 12); // SPEED_GLOW em shader_fragment.glsl
+    glUniform1f(g_billboard_alpha_uniform, intensity);
+    glUniform1f(g_time_uniform, (float)glfwGetTime());
+    DrawVirtualObject("the_plane");
+
+    glDisable(GL_BLEND);
+    glEnable(GL_CULL_FACE);
+    glEnable(GL_DEPTH_TEST);
+}
+
+// Número pseudoaleatório em [0,1], para as partículas (não precisa ser
+// determinístico como o dos porcos).
+static float ParticleRandom()
+{
+    return (float)rand() / (float)RAND_MAX;
+}
+
+// Emite e atualiza as partículas de terra.
+//
+// Emissão: só no chão, com o dive pressionado. A taxa cresce com a
+// velocidade, e a parte fracionária acumula de um quadro para o outro. Cada
+// partícula nasce perto do ponto de contato, um pouco atrás do jogador, com
+// velocidade para trás (uma fração da velocidade do jogador), para cima e
+// um pouco para os lados, sorteadas. Assim forma-se um leque de terra atrás
+// do jogador.
+//
+// Movimento: queda livre, x += v*dt e v.y -= g*dt. Uma partícula que
+// atravessa o terreno para ali (perde a velocidade) e só desaparece ao fim
+// da vida, como terra assentando no chão.
+//
+// Os pousos também levantam terra (veja EmitLandingDust()).
+void UpdateDirtParticles(float delta_t)
+{
+    bool dashing = g_PlayerOnGround && g_LeftMouseButtonPressed;
+    if (dashing)
+    {
+        float dir_x =  cosf(g_PlayerHeading);
+        float dir_z = -sinf(g_PlayerHeading);
+        float side_x = -dir_z, side_z = dir_x; // Direção lateral, no plano
+
+        g_DirtEmitAccumulator += (DIRT_BASE_RATE + DIRT_RATE_PER_SPEED * g_PlayerSpeed) * delta_t;
+        while (g_DirtEmitAccumulator >= 1.0f)
+        {
+            g_DirtEmitAccumulator -= 1.0f;
+            if ((int)g_DirtParticles.size() >= DIRT_MAX_PARTICLES)
+                continue;
+
+            float back    = g_PlayerRadius * (0.3f + 0.5f * ParticleRandom());
+            float lateral = g_PlayerRadius * (ParticleRandom() - 0.5f);
+            float x = g_PlayerContactX - dir_x * back + side_x * lateral;
+            float z = g_PlayerContactZ - dir_z * back + side_z * lateral;
+
+            DirtParticle particle;
+            particle.position = glm::vec4(x, TerrainHeight(x, z) + 0.05f, z, 1.0f);
+
+            float backward_speed = g_PlayerSpeed * (0.15f + 0.25f * ParticleRandom());
+            float up_speed       = 2.5f + 3.0f * ParticleRandom();
+            float side_speed     = 3.0f * (ParticleRandom() - 0.5f);
+            particle.velocity = glm::vec4(-dir_x * backward_speed + side_x * side_speed,
+                                          up_speed,
+                                          -dir_z * backward_speed + side_z * side_speed, 0.0f);
+            // A partícula herda parte do movimento do jogador, para não
+            // ficar para trás de uma vez em alta velocidade.
+            particle.velocity += glm::vec4(dir_x, 0.0f, dir_z, 0.0f) * (0.3f * g_PlayerSpeed);
+
+            particle.age      = 0.0f;
+            particle.lifetime = DIRT_MIN_LIFETIME + (DIRT_MAX_LIFETIME - DIRT_MIN_LIFETIME) * ParticleRandom();
+            particle.size     = (0.045f + 0.035f * ParticleRandom()) * (g_PlayerRadius / PLAYER_BASE_RADIUS);
+            g_DirtParticles.push_back(particle);
+        }
+    }
+    else
+        g_DirtEmitAccumulator = 0.0f;
+
+    for (size_t i = 0; i < g_DirtParticles.size(); )
+    {
+        DirtParticle& particle = g_DirtParticles[i];
+        particle.age += delta_t;
+        if (particle.age >= particle.lifetime)
+        {
+            // Remoção em O(1): a última partícula ocupa o lugar desta.
+            particle = g_DirtParticles.back();
+            g_DirtParticles.pop_back();
+            continue;
+        }
+
+        particle.position += particle.velocity * delta_t;
+        particle.velocity.y -= DIRT_GRAVITY * delta_t;
+
+        float ground = TerrainHeight(particle.position.x, particle.position.z);
+        if (fabsf(particle.position.z) <= TerrainHalfWidth() && particle.position.y < ground)
+        {
+            particle.position.y = ground;
+            particle.velocity   = glm::vec4(0.0f);
+        }
+        ++i;
+    }
+}
+
+// Levanta terra ao pousar (chamada por UpdatePlayerInAir()): uma rajada de
+// partículas em volta do ponto de contato, espalhadas em todas as direções
+// horizontais, como um anel de poeira. A quantidade e a força crescem com a
+// velocidade de impacto (a componente da velocidade contra o terreno, que o
+// pouso absorve): um pouso suave numa descida levanta pouca terra, uma queda
+// de frente para uma subida levanta muita.
+void EmitLandingDust(float contact_x, float contact_z, float impact_speed)
+{
+    int count = LANDING_DUST_BASE + (int)(LANDING_DUST_PER_IMPACT * impact_speed);
+    count = std::min(count, LANDING_DUST_MAX);
+    float strength = std::min(1.0f, 0.3f + impact_speed / 20.0f); // 0.3 a 1: força do espalhamento
+
+    float dir_x =  cosf(g_PlayerHeading);
+    float dir_z = -sinf(g_PlayerHeading);
+
+    for (int i = 0; i < count && (int)g_DirtParticles.size() < DIRT_MAX_PARTICLES; ++i)
+    {
+        float angle = 2.0f * 3.141592f * ParticleRandom();
+        float out_x = cosf(angle), out_z = sinf(angle);
+        float spread = g_PlayerRadius * 0.6f * ParticleRandom();
+        float x = contact_x + out_x * spread;
+        float z = contact_z + out_z * spread;
+
+        DirtParticle particle;
+        particle.position = glm::vec4(x, TerrainHeight(x, z) + 0.05f, z, 1.0f);
+
+        float horizontal_speed = strength * (2.0f + 3.0f * ParticleRandom());
+        float up_speed         = strength * (2.5f + 3.5f * ParticleRandom());
+        particle.velocity = glm::vec4(out_x * horizontal_speed, up_speed, out_z * horizontal_speed, 0.0f);
+        // Como no dash, a terra herda parte do movimento do jogador
+        particle.velocity += glm::vec4(dir_x, 0.0f, dir_z, 0.0f) * (0.3f * g_PlayerSpeed);
+
+        particle.age      = 0.0f;
+        particle.lifetime = DIRT_MIN_LIFETIME + (DIRT_MAX_LIFETIME - DIRT_MIN_LIFETIME) * ParticleRandom();
+        particle.size     = (0.045f + 0.035f * ParticleRandom()) * (g_PlayerRadius / PLAYER_BASE_RADIUS);
+        g_DirtParticles.push_back(particle);
+    }
+}
+
+// Desenha as partículas de terra como billboards (veja DrawSleepingZs(),
+// que usa a mesma construção da matriz de modelagem a partir das linhas da
+// matriz view). O tamanho diminui com a idade e, no último terço da vida, a
+// partícula fica transparente aos poucos. O formato redondo e a cor são
+// calculados no Fragment Shader (veja DIRT em "shader_fragment.glsl").
+void DrawDirtParticles(glm::mat4 view)
+{
+    if (g_DirtParticles.empty())
+        return;
+
+    glm::vec4 u = glm::vec4(view[0][0], view[1][0], view[2][0], 0.0f);
+    glm::vec4 v = glm::vec4(view[0][1], view[1][1], view[2][1], 0.0f);
+    glm::vec4 w = glm::vec4(view[0][2], view[1][2], view[2][2], 0.0f);
+
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+    glUniform1i(g_object_id_uniform, 13); // DIRT em shader_fragment.glsl
+
+    for (const DirtParticle& particle : g_DirtParticles)
+    {
+        float t = particle.age / particle.lifetime;
+        float s = particle.size * (1.0f - 0.5f * t);
+        float alpha = 1.0f - SmoothStep(0.65f, 1.0f, t);
+        glm::vec4 c = particle.position;
+
+        glm::mat4 model = Matrix(
+            u.x*s , w.x*s , -v.x*s , c.x ,
+            u.y*s , w.y*s , -v.y*s , c.y ,
+            u.z*s , w.z*s , -v.z*s , c.z ,
+            0.0f  , 0.0f  , 0.0f   , 1.0f
+        );
+        glUniformMatrix4fv(g_model_uniform, 1 , GL_FALSE , glm::value_ptr(model));
+        glUniform1f(g_billboard_alpha_uniform, alpha);
+
+        // Um único tom de marrom (sRGB)
+        glUniform3f(g_object_color_uniform, 0.50f, 0.35f, 0.21f);
+
+        DrawVirtualObject("the_plane");
+    }
+
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+}
+
 void DrawSleepingZs(glm::mat4 view, glm::vec4 player_position)
 {
     // Linhas da matriz view (glm guarda as matrizes por colunas: view[coluna][linha]).
@@ -1026,7 +1997,7 @@ void DrawSleepingZs(glm::mat4 view, glm::vec4 player_position)
 
     // As letras nascem acima do topo do jogador, no eixo y global (e não
     // no "up" do jogador, que pode estar inclinado).
-    glm::vec4 head = player_position + glm::vec4(0.0f, PLAYER_RADIUS + ZZZ_HEAD_OFFSET, 0.0f, 0.0f);
+    glm::vec4 head = player_position + glm::vec4(0.0f, g_PlayerRadius + ZZZ_HEAD_OFFSET, 0.0f, 0.0f);
 
     float elapsed = (float)glfwGetTime() - g_SleepStartTime;
 
@@ -1073,8 +2044,8 @@ void DrawSleepingZs(glm::mat4 view, glm::vec4 player_position)
 //     ângulo += SunTimeRate() * delta_t - SUN_ANGLE_PER_UNIT * dx
 //
 // Os dois efeitos se equilibram quando o jogador avança em +x a
-// SunTimeRate() / SUN_ANGLE_PER_UNIT unidades por segundo: 8 no início,
-// crescendo com a distância percorrida até no máximo 14. Como conta só
+// SunTimeRate() / SUN_ANGLE_PER_UNIT unidades por segundo: 10 no início,
+// crescendo com o tempo de partida até no máximo 28. Como conta só
 // o deslocamento em x, desviar para os lados (rumo diferente de zero) ou
 // subir e cair não ajuda: só avançar para leste adia o pôr do sol. O avanço
 // é medido pela posição, e não pela velocidade, para que a regra seja
@@ -1220,7 +2191,7 @@ void UpdatePlayerOnGround(float delta_t, bool diving)
     g_PlayerSpeed += gravity_acceleration * delta_t;
 
     // Nas subidas o jogador desacelera, mas nunca abaixo do limite inferior.
-    g_PlayerSpeed = std::max(g_PlayerSpeed, PLAYER_MIN_SPEED);
+    g_PlayerSpeed = std::max(g_PlayerSpeed, g_PlayerMinSpeed);
 
     // No chão, a velocidade é tangente ao terreno: v = speed * t. Suas
     // componentes horizontal (ao longo de d) e vertical são:
@@ -1242,14 +2213,14 @@ void UpdatePlayerOnGround(float delta_t, bool diving)
     // e não apenas velocidade maior que ele, para que uma pequena sobra de
     // velocidade (por exemplo, ao fim de uma subida que quase levou o jogador
     // ao limite) não baste para decolar.
-    bool has_momentum = g_PlayerSpeed >= PLAYER_MIN_SPEED + PLAYER_TAKEOFF_MIN_EXCESS;
+    bool has_momentum = g_PlayerSpeed >= g_PlayerMinSpeed + PLAYER_TAKEOFF_MIN_EXCESS;
 
     float next_x = g_PlayerX + vh*dir_x*delta_t;
     float next_y = g_PlayerY + vy*delta_t - 0.5f*PlayerAirGravity(diving, vh, vy)*delta_t*delta_t;
     float next_z = g_PlayerZ + vh*dir_z*delta_t;
     float unused_contact_x, unused_contact_z;
 
-    if (has_momentum && PlayerDistanceToTerrain(next_x, next_y, next_z, &unused_contact_x, &unused_contact_z) > PLAYER_RADIUS)
+    if (has_momentum && PlayerDistanceToTerrain(next_x, next_y, next_z, &unused_contact_x, &unused_contact_z) > g_PlayerRadius)
     {
         g_PlayerOnGround = false;
         g_PlayerVH = vh;
@@ -1346,9 +2317,9 @@ void PlacePlayerOnGround()
     TerrainGradient(g_PlayerContactX, g_PlayerContactZ, &dhdx, &dhdz);
     float len = sqrtf(dhdx*dhdx + 1.0f + dhdz*dhdz);
 
-    g_PlayerX = g_PlayerContactX + PLAYER_RADIUS * (-dhdx/len);
-    g_PlayerY = TerrainHeight(g_PlayerContactX, g_PlayerContactZ) + PLAYER_RADIUS * (1.0f/len);
-    g_PlayerZ = g_PlayerContactZ + PLAYER_RADIUS * (-dhdz/len);
+    g_PlayerX = g_PlayerContactX + g_PlayerRadius * (-dhdx/len);
+    g_PlayerY = TerrainHeight(g_PlayerContactX, g_PlayerContactZ) + g_PlayerRadius * (1.0f/len);
+    g_PlayerZ = g_PlayerContactZ + g_PlayerRadius * (-dhdz/len);
 }
 
 // Distância do ponto c = (cx,cy,cz) até a superfície do terreno, y = h(x,z).
@@ -1361,7 +2332,7 @@ float PlayerDistanceToTerrain(float cx, float cy, float cz, float* contact_x, fl
     // terreno é limitada (menor que ~1.7), a distância real é maior que
     // ~0.5 vez a vertical, e portanto também é maior que o raio.
     float vertical = cy - TerrainHeight(cx, cz);
-    if (vertical > 4.0f * PLAYER_RADIUS)
+    if (vertical > 4.0f * g_PlayerRadius)
     {
         *contact_x = cx;
         *contact_z = cz;
@@ -1414,7 +2385,7 @@ void UpdatePlayerInAir(float delta_t, bool diving)
     float dir_z = -sinf(g_PlayerHeading);
 
     // Também no ar o jogador nunca para nem anda para trás.
-    g_PlayerVH = std::max(g_PlayerVH, PLAYER_MIN_SPEED);
+    g_PlayerVH = std::max(g_PlayerVH, g_PlayerMinSpeed);
 
     // Movimento com aceleração constante: y += vy*dt - g*dt²/2. Usamos a
     // fórmula exata (e não y += vy*dt após atualizar vy) para que a
@@ -1430,13 +2401,29 @@ void UpdatePlayerInAir(float delta_t, bool diving)
     // Velocidade mostrada na tela
     g_PlayerSpeed = sqrtf(g_PlayerVH*g_PlayerVH + g_PlayerVY*g_PlayerVY);
 
+    // Abaixo das bordas da faixa há paredes de terra (veja "terrain.cpp").
+    // O jogador que, caindo ao lado de uma delas, abaixo da borda, se move
+    // em direção à faixa bate na parede: ele é empurrado para fora, ficando
+    // encostado nela, e continua caindo até o oceano.
+    {
+        float half_width = TerrainHalfWidth();
+        float side = (g_PlayerZ > 0.0f) ? 1.0f : -1.0f;
+        float edge_height = TerrainHeight(g_PlayerX, side * half_width);
+        bool  beside_wall = fabsf(g_PlayerZ) > half_width - g_PlayerRadius
+                         && fabsf(g_PlayerZ) < half_width + g_PlayerRadius
+                         && g_PlayerY < edge_height;
+        bool  moving_inward = dir_z * side < 0.0f;
+        if (beside_wall && moving_inward)
+            g_PlayerZ = side * (half_width + g_PlayerRadius);
+    }
+
     // O centro da esfera está abaixo da superfície do terreno?
     bool below_surface = g_PlayerY < TerrainHeight(g_PlayerX, g_PlayerZ);
 
     // Fora da faixa não existe terreno: o jogador que caiu pela borda
     // continua caindo, mesmo que já esteja abaixo do nível do terreno ao
     // lado (e, portanto, perto dele).
-    if (below_surface && fabsf(g_PlayerZ) > TerrainHalfWidth() - PLAYER_RADIUS)
+    if (below_surface && fabsf(g_PlayerZ) > TerrainHalfWidth() - g_PlayerRadius)
         return;
 
     float contact_x, contact_z;
@@ -1451,7 +2438,7 @@ void UpdatePlayerInAir(float delta_t, bool diving)
     else
     {
         // A esfera ainda não toca o terreno?
-        if (PlayerDistanceToTerrain(g_PlayerX, g_PlayerY, g_PlayerZ, &contact_x, &contact_z) > PLAYER_RADIUS
+        if (PlayerDistanceToTerrain(g_PlayerX, g_PlayerY, g_PlayerZ, &contact_x, &contact_z) > g_PlayerRadius
             || !TerrainContains(contact_z))
             return;
 
@@ -1475,7 +2462,14 @@ void UpdatePlayerInAir(float delta_t, bool diving)
     float len   = sqrtf(slope*slope + 1.0f);
     float v_along = (g_PlayerVH + g_PlayerVY*slope) / len; // v·t, com t = (d.x, slope, d.z)/len
 
-    g_PlayerSpeed    = std::max(v_along, PLAYER_MIN_SPEED);
+    // Velocidade de impacto: componente da velocidade contra o terreno,
+    // -v·n, com n = (-dh/dx, 1, -dh/dz) normalizado. É ela que levanta terra.
+    float gx, gz;
+    TerrainGradient(contact_x, contact_z, &gx, &gz);
+    float v_dot_normal = (-g_PlayerVH*dir_x*gx + g_PlayerVY - g_PlayerVH*dir_z*gz) / sqrtf(gx*gx + 1.0f + gz*gz);
+    EmitLandingDust(contact_x, contact_z, std::max(0.0f, -v_dot_normal));
+
+    g_PlayerSpeed    = std::max(v_along, g_PlayerMinSpeed);
     g_PlayerContactX = contact_x;
     g_PlayerContactZ = contact_z;
     g_PlayerOnGround = true;
@@ -1623,6 +2617,12 @@ void LoadShadersFromFiles()
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage0"), 0);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage1"), 1);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage2"), 2);
+    glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage3"), 3);
+    glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage4"), 4);
+    glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage5"), 5);
+    glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage6"), 6);
+    g_object_color_uniform = glGetUniformLocation(g_GpuProgramID, "object_color_srgb");
+    g_time_uniform         = glGetUniformLocation(g_GpuProgramID, "time");
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "ShadowMap"), SHADOW_TEXTURE_UNIT);
     glUseProgram(0);
     g_light_space_uniform = glGetUniformLocation(g_GpuProgramID, "light_space_matrix");
@@ -2201,7 +3201,13 @@ void CursorPosCallback(GLFWwindow* window, double xpos, double ypos)
         g_CameraPhi   += 0.01f*dy;
 
         // Em coordenadas esféricas, o ângulo phi deve ficar entre -pi/2 e +pi/2.
-        float phimax = 3.141592f/2;
+        // Deixamos uma folga de ~8.6 graus: com phi = pi/2 a câmera fica
+        // exatamente em cima do jogador, e longe da origem (x grande) o
+        // pequeno deslocamento horizontal dela some no arredondamento do
+        // float. O vetor "view" fica paralelo ao "up", o produto vetorial
+        // em Matrix_Camera_View() dá zero, a normalização gera NaN e
+        // dotproduct() encerra o programa.
+        float phimax = 3.141592f/2 - 0.15f;
         float phimin = -phimax;
 
         if (g_CameraPhi > phimax)
@@ -2224,9 +3230,12 @@ void ScrollCallback(GLFWwindow* window, double xoffset, double yoffset)
     // definição do sistema de coordenadas da câmera. Isto é, a variável abaixo
     // nunca pode ser zero. Versões anteriores deste código possuíam este bug,
     // o qual foi detectado pelo aluno Vinicius Fraga (2017/2).
-    const float verysmallnumber = std::numeric_limits<float>::epsilon();
-    if (g_CameraDistance < verysmallnumber)
-        g_CameraDistance = verysmallnumber;
+    // Usamos um mínimo bem maior que o epsilon do float: longe da origem,
+    // um deslocamento minúsculo da câmera some no arredondamento, e ela
+    // ficaria exatamente sobre o jogador (vetor "view" nulo).
+    const float min_camera_distance = 0.5f;
+    if (g_CameraDistance < min_camera_distance)
+        g_CameraDistance = min_camera_distance;
 }
 
 void Correcao_KeyCallback(int key, int action, int mod);
@@ -2244,6 +3253,10 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
     // Se o usuário pressionar a tecla ESC, fechamos a janela.
     if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
         glfwSetWindowShouldClose(window, GL_TRUE);
+
+    // Se o usuário pressionar a tecla F, alternamos entre tela cheia e janela.
+    if (key == GLFW_KEY_F && action == GLFW_PRESS)
+        ToggleFullscreen(window);
 
     // O código abaixo implementa a seguinte lógica:
     //   Se apertar tecla X       então g_AngleX += delta;
@@ -2293,11 +3306,11 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
         g_UsePerspectiveProjection = false;
     }
 
-    // Se o usuário apertar a tecla H, fazemos um "toggle" do texto informativo mostrado na tela.
-    if (key == GLFW_KEY_H && action == GLFW_PRESS)
-    {
-        g_ShowInfoText = !g_ShowInfoText;
-    }
+    // O texto informativo é mostrado enquanto a tecla TAB estiver pressionada.
+    if (key == GLFW_KEY_TAB && action == GLFW_PRESS)
+        g_ShowInfoText = true;
+    if (key == GLFW_KEY_TAB && action == GLFW_RELEASE)
+        g_ShowInfoText = false;
 
     // Se o usuário apertar a tecla R na tela de fim de jogo, reiniciamos o
     // jogo. Durante o jogo, recarregamos os shaders dos arquivos
@@ -2314,6 +3327,31 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
             fprintf(stdout,"Shaders recarregados!\n");
             fflush(stdout);
         }
+    }
+}
+
+// Alterna a janela entre tela cheia e modo janela.
+//
+// Em tela cheia, a janela é associada ao monitor principal, com a resolução
+// atual dele. Antes disso, guardamos a posição e o tamanho da janela, para
+// restaurá-los ao voltar ao modo janela (monitor NULL). Nos dois casos, o
+// tamanho do framebuffer muda, e a GLFW chama FramebufferSizeCallback(), que
+// atualiza o viewport e a razão de aspecto usada na matriz de projeção.
+void ToggleFullscreen(GLFWwindow* window)
+{
+    if (glfwGetWindowMonitor(window) == NULL)
+    {
+        glfwGetWindowPos(window, &g_WindowedX, &g_WindowedY);
+        glfwGetWindowSize(window, &g_WindowedWidth, &g_WindowedHeight);
+
+        GLFWmonitor* monitor = glfwGetPrimaryMonitor();
+        const GLFWvidmode* mode = glfwGetVideoMode(monitor);
+        glfwSetWindowMonitor(window, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+    }
+    else
+    {
+        glfwSetWindowMonitor(window, NULL, g_WindowedX, g_WindowedY,
+                             g_WindowedWidth, g_WindowedHeight, GLFW_DONT_CARE);
     }
 }
 
@@ -2452,32 +3490,33 @@ void TextRendering_ShowPlayerSpeed(GLFWwindow* window)
     // exatamente acima do ponto de contato.
     float unused_contact_x, unused_contact_z;
     float height_above_ground = g_PlayerOnGround ? 0.0f
-        : PlayerDistanceToTerrain(g_PlayerX, g_PlayerY, g_PlayerZ, &unused_contact_x, &unused_contact_z) - PLAYER_RADIUS;
+        : PlayerDistanceToTerrain(g_PlayerX, g_PlayerY, g_PlayerZ, &unused_contact_x, &unused_contact_z) - g_PlayerRadius;
 
     snprintf(buffer, 80, "Y = %.2f  Height = %.2f", g_PlayerY, std::max(height_above_ground, 0.0f));
     TextRendering_PrintString(window, buffer, -1.0f, 1.0f-2*lineheight, 1.0f);
 
     // Dados do sol, para auxiliar nos testes: a velocidade de equilíbrio
     // (velocidade em +x que mantém o sol parado, veja UpdateSun()), a
-    // velocidade atual do jogador em +x, para comparar com ela, e a
-    // distância percorrida, que controla a dificuldade.
+    // velocidade atual do jogador em +x, para comparar com ela, e o tempo
+    // de partida, que controla a dificuldade.
     float equilibrium_speed = SunTimeRate() / SUN_ANGLE_PER_UNIT;
     float speed_x = horizontal_speed * cosf(g_PlayerHeading);
 
-    snprintf(buffer, 80, "Sun equilibrium = %.2f  Vx = %.2f  Distance = %.0f",
-             equilibrium_speed, speed_x, g_DistanceTraveled);
+    snprintf(buffer, 80, "Sun equilibrium = %.2f  Vx = %.2f  Time = %.1f",
+             equilibrium_speed, speed_x, g_ElapsedTime);
     TextRendering_PrintString(window, buffer, -1.0f, 1.0f-3*lineheight, 1.0f);
 }
 
 // Escrevemos no centro inferior da tela a posição do sol, como uma barra que
 // vai do horizonte leste (esquerda) ao horizonte oeste (direita), com o sol
 // (*) na posição proporcional ao seu ângulo e o pico (+) no meio. Acima da
-// barra, a fração do dia que ainda resta antes do pôr do sol. Essa
-// informação faz parte do jogo, então é mostrada mesmo com o texto
-// informativo desligado (tecla H). Ela é necessária porque a câmera olha
-// para leste: depois do pico, o sol fica fora de vista, atrás do jogador.
+// barra, a fração do dia que ainda resta antes do pôr do sol. Faz parte do
+// texto informativo, mostrado só enquanto a tecla TAB estiver pressionada.
 void TextRendering_ShowSunPosition(GLFWwindow* window)
 {
+    if ( !g_ShowInfoText )
+        return;
+
     const int bar_length = 31; // Ímpar, para que o pico fique exatamente no meio
 
     char bar[bar_length + 1];
@@ -2504,6 +3543,73 @@ void TextRendering_ShowSunPosition(GLFWwindow* window)
     float y_bar = -1.0f + 2*lineheight/10 + 2*lineheight;
     TextRendering_PrintStringWithShadow(window, line_bar, -bar_chars*charwidth/2, y_bar, 1.0f);
     TextRendering_PrintStringWithShadow(window, line_day, -day_chars*charwidth/2, y_bar + lineheight, 1.0f);
+}
+
+// Escrevemos no centro superior da tela a distância percorrida em +x, a
+// pontuação do jogo, com a fonte de destaque (Feast of Flesh BB, veja
+// TextRendering_LoadDisplayFont() em "textrendering.cpp"), em amarelo-
+// alaranjado e com uma sombra preta deslocada, para ser legível sobre o céu
+// claro ou escuro. Ela é sempre mostrada. Enquanto o texto informativo
+// (tecla TAB) estiver na tela, a distância desce algumas linhas, para não
+// ficar sobre ele.
+void TextRendering_ShowDistance(GLFWwindow* window)
+{
+    const float pixel_height = 64.0f; // Altura dos caracteres, em pixels
+
+    char buffer[64];
+    snprintf(buffer, 64, "Distancia: %.0f", g_DistanceTraveled);
+
+    int width, height;
+    glfwGetWindowSize(window, &width, &height);
+
+    float lineheight = TextRendering_LineHeight(window);
+    float text_width = TextRendering_DisplayStringWidth(window, buffer, pixel_height);
+
+    // y é a linha de base do texto: uma altura de caractere abaixo do topo,
+    // mais uma folga, ou abaixo das linhas do texto informativo.
+    float top_margin = g_ShowInfoText ? 6.0f * lineheight : 0.03f;
+    float x = -text_width / 2;
+    float y = 1.0f - top_margin - pixel_height * 2.0f / height;
+
+    float shadow = 3.0f; // Deslocamento da sombra, em pixels
+    TextRendering_SetColor(0.0f, 0.0f, 0.0f);
+    TextRendering_PrintDisplayString(window, buffer, x + shadow * 2.0f / width, y - shadow * 2.0f / height, pixel_height);
+    TextRendering_SetColor(1.0f, 0.65f, 0.1f); // Amarelo-alaranjado
+    TextRendering_PrintDisplayString(window, buffer, x, y, pixel_height);
+
+    // Voltamos para a cor padrão, preto, usada pelo resto do texto da tela.
+    TextRendering_SetColor(0.0f, 0.0f, 0.0f);
+}
+
+// Escrevemos no canto superior direito da tela o tempo de partida, no
+// formato minutos:segundos, com o mesmo estilo e altura da distância (veja
+// TextRendering_ShowDistance()). O texto é alinhado pela direita, com uma
+// pequena margem até a borda da tela.
+void TextRendering_ShowClock(GLFWwindow* window)
+{
+    const float pixel_height = 64.0f;
+
+    int total_seconds = (int)g_ElapsedTime;
+    char buffer[32];
+    snprintf(buffer, 32, "%d:%02d", total_seconds / 60, total_seconds % 60);
+
+    int width, height;
+    glfwGetWindowSize(window, &width, &height);
+
+    float lineheight = TextRendering_LineHeight(window);
+    float text_width = TextRendering_DisplayStringWidth(window, buffer, pixel_height);
+
+    float top_margin = g_ShowInfoText ? 6.0f * lineheight : 0.03f;
+    float x = 1.0f - text_width - 24.0f * 2.0f / width; // 24 pixels da borda direita
+    float y = 1.0f - top_margin - pixel_height * 2.0f / height;
+
+    float shadow = 3.0f;
+    TextRendering_SetColor(0.0f, 0.0f, 0.0f);
+    TextRendering_PrintDisplayString(window, buffer, x + shadow * 2.0f / width, y - shadow * 2.0f / height, pixel_height);
+    TextRendering_SetColor(1.0f, 0.65f, 0.1f);
+    TextRendering_PrintDisplayString(window, buffer, x, y, pixel_height);
+
+    TextRendering_SetColor(0.0f, 0.0f, 0.0f);
 }
 
 // Escrevemos no centro da tela a mensagem de fim de jogo, em letras grandes,
