@@ -346,7 +346,7 @@ float g_PlayerMinSpeed = PLAYER_MIN_SPEED; // Limite inferior atual: maior que P
 #define SUN_RAMP_TIME               120.0f  // Tempo de partida, em segundos, no qual a dificuldade chega ao limite
 #define SUN_START_TIME_RATE (SUN_START_EQUILIBRIUM_SPEED * SUN_ANGLE_PER_UNIT) // 0.15 radianos por segundo
 #define SUN_MAX_TIME_RATE   (SUN_MAX_EQUILIBRIUM_SPEED   * SUN_ANGLE_PER_UNIT) // 0.42 radianos por segundo
-#define SUN_MIN_ANGLE      0.6f       // O sol não volta para antes de ~34 graus: limita a "reserva" de dia que o jogador acumula
+#define SUN_MIN_ANGLE      0.1f       // O sol não volta para antes de ~34 graus: limita a "reserva" de dia que o jogador acumula
 #define SUN_SET_ANGLE   3.141592f  // Ângulo do pôr do sol, que encerra o jogo
 #define SUN_TILT_Z      0.2f       // Inclinação do plano do sol para +z, para que o relevo não fique sem sombreamento quando o sol estiver no pico
 #define SUN_DISTANCE    120.0f     // Distância do sol desenhado até a câmera. Deve ser menor que a do far plane.
@@ -2295,7 +2295,7 @@ void UpdateSun(float delta_t)
 // (cos, sin) do ângulo do sol; a pequena componente z inclina esse plano.
 glm::vec4 SunDirection()
 {
-    glm::vec4 direction = glm::vec4(cosf(g_SunAngle), sinf(g_SunAngle), SUN_TILT_Z, 0.0f);
+    glm::vec4 direction = glm::vec4(-cosf(g_SunAngle), sinf(g_SunAngle), SUN_TILT_Z, 0.0f);
     return direction / norm(direction);
 }
 
