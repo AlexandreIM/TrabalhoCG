@@ -5911,3 +5911,374 @@ Se preferir estudar por uma página no navegador, com sumário clicável, posso 
 ===== USUÁRIO [2026-12-06 14:09:32] =====
 <ide_opened_file>The user opened the file /home/rafastephanou/Projects/ProjetoCG/TrabalhoCG/Relatorio.md in the IDE. This may or may not be related to the current task.</ide_opened_file>
 Organize todas as mudancas no projeto (menos no relatorio) Em 1 commit e faca commit
+<<<<<<< HEAD
+=======
+
+----- CLAUDE [2026-12-07 09:37:54] -----
+Descartei suas alterações locais, fiz o pull, e o projeto compila sem erros com o que veio. O repositório agora está igual ao `origin/main`.
+
+**O que foi descartado:** suas edições não commitadas no `Relatorio.md` e no `prompt_history.txt`. Antes de descartar, salvei uma cópia em:
+- `/tmp/claude-1000/s/910400889590/scratchpad/backup_local/Relatorio.md`
+- `/tmp/claude-1000/s/910400889590/scratchpad/backup_local/prompt_history.txt`
+- `/tmp/claude-1000/s/910400889590/scratchpad/backup_local/alteracoes_descartadas.diff` (só as diferenças)
+
+Essa pasta é temporária e pode ser apagada num reboot. Se quiser guardar a sua versão do relatório, copie para outro lugar.
+
+**O que veio do Alexandre** (4 commits de 6/12):
+- correção da compilação do `audio.cpp` no Windows;
+- "Escrita do Relatório (Incompleto)", que agora é a versão do `Relatorio.md` no repositório;
+- um indicador do sol no HUD em estilo cartoon (arco do dia), e ajustes nele.
+
+===== USUÁRIO [2026-12-07 10:02:48] =====
+<ide_selection>The user selected the lines 1 to 89 from /home/rafastephanou/Projects/ProjetoCG/TrabalhoCG/Relatorio.md:
+# Aplicação Desenvolvida
+
+A aplicação desenvolvida é um jogo de computador inspirado nos jogos Tiny Wings e Haste. Esses jogos usam um terreno irregular para que o personagem acelere nas descidas do terreno para saltar longas distâncias com as subidas. Nosso jogo usa essa mesma ideia, assim como o objetivo em Tiny Wings de "fugir" do anoitecer, mas em 3D, como Haste. Os personagens e objetos são modelos 3D públicos da franquia Angry Birds, para seguir a ideia de Tiny Wings, cujo personagem também é um pássaro.
+
+### Geração de terreno: 
+Nosso terreno consiste na soma de várias camadas de superfícies de bézier bicúbicas, cada uma com tamanho de retalho diferente. 
+Em vez de 4 pontos de controles, como numa curva bicúbica, temos 16, dos quais 4 são nós.
+Os pontos cobrem um quadrado no chao, gerando um retalho.
+Um retalho está para uma superfície assim como um segmento está para uma curva. 
+
+![alt text](image-1.png)
+Cada camada é dividida num tabuleiro de pathces.
+Cada nó recebe uma altura aleatória (a aleatoriedade da altura de um ponto é determinística, que vem de uma função hash dos índices do nó e de uma seed da sessão) dentro do faixa possível e acontece gera a altura dos pontos de controle mais próximos somando sua inclinação/3 (pois é cúbica).
+
+
+Contudo, surge o problema de quinas ENTRE diferentes retalhos.
+Solucao:  
+    O código do cálculo de altura gera o terreno ponto a ponto, lendo os pontos correspondentes ao retalho do ponto escolhido junto dos nodos em volta desse retalho.
+
+![alt text](image-2.png)
+    
+    Ex: Para suavizar a emenda quentre os patches os quais N12 pertence:
+
+    1:  Calculamos a inclinação do nó N12 Dx(N12), que divide os dois retalhoes, usando a altura dos Nos adjecentes horizontalmentes N02 e N22.
+    2: Somamos ou subtraímos Dx(N12)/3 aos pontos de controle adjecentes horizontalmente à N12.
+    
+    A mesma fórmula se aplica aos pontos de controle verticalmente adjecentes e diagonais aos nodos, que dependem de ambas derivadas em relação a X e Z.
+    Dessa forma, a altura dos pontos de controle entre retalhoes ficam alinhadas, tornando as emendas suaves. 
+
+A GPU carrega 10 chunks por vez, e quando o jogador avança o chunk de trás é recalculado e enviado pra frente.
+
+### Gravidade e movimento:
+
+O jogador tem dois estados: Com dive ou sem dive.
+Dar dive aumenta o multiplicador gravitacional, enquanto não ter dive diminui.
+
+Calculamos a inclinação do terreno pra onde o jogador aponta, com a fórmula aceleração = -gravity · slope / √(1 + slope2), o que gera ganho na descida e perda na subida. Como a inclinação é relativa a onde estamos apontando, andar de lado em uma ladeira pode ser plano.
+Quando o jogador dá o dive, os efeitos de subida e descida ficam mais intensos devido ao multiplicador gravitacional.
+
+Existe um piso de velocidade para garantir que o jogador nunca fique parado.
+
+Voo: velocidade é decomposta em velocidade horizontal, que é constante, e velocidade vertical, que decai pela gravidade.
+
+Para dar a impressão de voo, existe a variável lift (planagem do pássaro), que reduz a força gravitacional conforme a velocidade de voo. Dar dive no ar anula a sustentação e aplica o multiplicador gravitacional.
+
+Decolagem: No chão, a cada frame, o código testa: "se o pássaro estivesse solto, sujeito só à gravidade, ele ainda estaria tocando no terreno?" Se não, o pássaro entra em estado de voo. 
+
+Aterrissagem: A velocidade é dividida entre a parte paralela à inclinação do terreno, que é mantida, e a parte perpendicular a ele, que é descartada. Isso resulta em uma redução de velocidade proporcional a relação entre a trajetória do pássaro e a inclinação do terreno em que o pássaro aterrissou.
+
+# Funcionalidade Extra
+
+
+
+# Contribuições de cada membro
+
+### Alexandre
+- Sombras "Toon Shading" (Lambert quantizado)
+- Sol dinâmico (Fonte de Luz)
+- Condição de Vitória/Derrota (Anoitecer)
+- Fim de Jogo (Tela "Game Over")
+
+
+### Rafael 
+- Geração do terreno procedural
+- Mecânicas de movimento do player
+- Movimentação em Curvas de Bézier dos coletáveis 
+- Extras: Mar, textura no terreno, efeitos sonoros, efeito dos coletáveis
+
+# Uso de IA
+### Claude
+ClaudeCode foi utilizado para escrita e modificação do código da implementação do trabalho. Muito útil para a implementação, escreve código rapidamente e raramente erra, mas precisa de instruções claras e objetivas para conseguir o resultado que se espera.
+
+Também usamos o Claude pra melhor entender conceitos e explicar partes complexas do código. 
+
+# Imagens da Aplicação
+![alt text](images/spec/relatorio/Screenshot from 2026-12-07 09-57-57.png)
+
+![alt text](images/spec/relatorio/Screenshot from 2026-12-07 09-58-18.png)
+
+![alt text](images/spec/relatorio/Screenshot from 2026-12-07 09-58-36.png)
+
+
+# Manual
+
+
+# Compilação e Execução
+
+
+# Arquivos Extras/Externos
+
+
+This may or may not be related to the current task.</ide_selection>
+
+
+<pasted_content id="e3c4">
+# Aplicação Desenvolvida
+
+A aplicação desenvolvida é um jogo de computador inspirado nos jogos Tiny Wings e Haste. Esses jogos usam um terreno irregular para que o personagem acelere nas descidas do terreno para saltar longas distâncias com as subidas. Nosso jogo usa essa mesma ideia, assim como o objetivo em Tiny Wings de "fugir" do anoitecer, mas em 3D, como Haste. Os personagens e objetos são modelos 3D públicos da franquia Angry Birds, para seguir a ideia de Tiny Wings, cujo personagem também é um pássaro.
+
+### Geração de terreno: 
+Nosso terreno consiste na soma de várias camadas de superfícies de bézier bicúbicas, cada uma com tamanho de retalho diferente. 
+Em vez de 4 pontos de controles, como numa curva bicúbica, temos 16, dos quais 4 são nós.
+Os pontos cobrem um quadrado no chao, gerando um retalho.
+Um retalho está para uma superfície assim como um segmento está para uma curva. 
+
+![alt text](image-1.png)
+Cada camada é dividida num tabuleiro de pathces.
+Cada nó recebe uma altura aleatória (a aleatoriedade da altura de um ponto é determinística, que vem de uma função hash dos índices do nó e de uma seed da sessão) dentro do faixa possível e acontece gera a altura dos pontos de controle mais próximos somando sua inclinação/3 (pois é cúbica).
+
+
+Contudo, surge o problema de quinas ENTRE diferentes retalhos.
+Solucao:  
+    O código do cálculo de altura gera o terreno ponto a ponto, lendo os pontos correspondentes ao retalho do ponto escolhido junto dos nodos em volta desse retalho.
+
+![alt text](image-2.png)
+    
+    Ex: Para suavizar a emenda quentre os patches os quais N12 pertence:
+
+    1:  Calculamos a inclinação do nó N12 Dx(N12), que divide os dois retalhoes, usando a altura dos Nos adjecentes horizontalmentes N02 e N22.
+    2: Somamos ou subtraímos Dx(N12)/3 aos pontos de controle adjecentes horizontalmente à N12.
+    
+    A mesma fórmula se aplica aos pontos de controle verticalmente adjecentes e diagonais aos nodos, que dependem de ambas derivadas em relação a X e Z.
+    Dessa forma, a altura dos pontos de controle entre retalhoes ficam alinhadas, tornando as emendas suaves. 
+
+A GPU carrega 10 chunks por vez, e quando o jogador avança o chunk de trás é recalculado e enviado pra frente.
+
+### Gravidade e movimento:
+
+O jogador tem dois estados: Com dive ou sem dive.
+Dar dive aumenta o multiplicador gravitacional, enquanto não ter dive diminui.
+
+Calculamos a inclinação do terreno pra onde o jogador aponta, com a fórmula aceleração = -gravity · slope / √(1 + slope2), o que gera ganho na descida e perda na subida. Como a inclinação é relativa a onde estamos apontando, andar de lado em uma ladeira pode ser plano.
+Quando o jogador dá o dive, os efeitos de subida e descida ficam mais intensos devido ao multiplicador gravitacional.
+
+Existe um piso de velocidade para garantir que o jogador nunca fique parado.
+
+Voo: velocidade é decomposta em velocidade horizontal, que é constante, e velocidade vertical, que decai pela gravidade.
+
+Para dar a impressão de voo, existe a variável lift (planagem do pássaro), que reduz a força gravitacional conforme a velocidade de voo. Dar dive no ar anula a sustentação e aplica o multiplicador gravitacional.
+
+Decolagem: No chão, a cada frame, o código testa: "se o pássaro estivesse solto, sujeito só à gravidade, ele ainda estaria tocando no terreno?" Se não, o pássaro entra em estado de voo. 
+
+Aterrissagem: A velocidade é dividida entre a parte paralela à inclinação do terreno, que é mantida, e a parte perpendicular a ele, que é descartada. Isso resulta em uma redução de velocidade proporcional a relação entre a trajetória do pássaro e a inclinação do terreno em que o pássaro aterrissou.
+
+# Funcionalidade Extra
+
+
+
+# Contribuições de cada membro
+
+### Alexandre
+- Sombras "Toon Shading" (Lambert quantizado)
+- Sol dinâmico (Fonte de Luz)
+- Condição de Vitória/Derrota (Anoitecer)
+- Fim de Jogo (Tela "Game Over")
+
+
+### Rafael 
+- Geração do terreno procedural
+- Mecânicas de movimento do player
+- Movimentação em Curvas de Bézier dos coletáveis 
+- Extras: Mar, textura no terreno, efeitos sonoros, efeito dos coletáveis
+
+# Uso de IA
+### Claude
+ClaudeCode foi utilizado para escrita e modificação do código da implementação do trabalho. Muito útil para a implementação, escreve código rapidamente e raramente erra, mas precisa de instruções claras e objetivas para conseguir o resultado que se espera.
+
+Também usamos o Claude pra melhor entender conceitos e explicar partes complexas do código. 
+
+# Imagens da Aplicação
+![alt text](images/spec/relatorio/Screenshot from 2026-12-07 09-57-57.png)
+
+![alt text](images/spec/relatorio/Screenshot from 2026-12-07 09-58-18.png)
+
+![alt text](images/spec/relatorio/Screenshot from 2026-12-07 09-58-36.png)
+
+
+# Manual
+
+
+# Compilação e Execução
+
+
+# Arquivos Extras/Externos
+</pasted_content id="e3c4">
+
+ qual o rpoboelma?
+
+----- CLAUDE [2026-12-07 10:03:02] -----
+As imagens das screenshots não aparecem por causa dos **espaços no nome dos arquivos**. No Markdown, o caminho dentro de `( )` não pode ter espaço. No primeiro espaço o link quebra, e a linha `![alt text](images/spec/relatorio/Screenshot from 2026-12-07 ...)` aparece como texto. As três screenshots existem na pasta, e `image-1.png` e `image-2.png` estão no repositório, então o problema é só o caminho.
+
+Tem três jeitos de resolver:
+
+1. **Renomear os arquivos sem espaço (recomendo).** Por exemplo `tela1.png`, `tela2.png` e `tela3.png`, e então usar `![Tela do jogo](images/spec/relatorio/tela1.png)`. Funciona em qualquer visualizador, inclusive no GitHub.
+2. **Colocar o caminho entre `< >`:** `![alt text](<images/spec/relatorio/Screenshot from 2026-12-07 09-57-57.png>)`
+3. **Trocar cada espaço por `%20`:** `![alt text](images/spec/relatorio/Screenshot%20from%202026-12-07%2009-57-57.png)`
+
+Mais dois cuidados:
+- A pasta `images/spec/relatorio/` ainda não está no git. Se não for adicionada no commit, as imagens não vão aparecer para o Alexandre nem para o professor.
+- `image-1.png` e `image-2.png` estão soltas na raiz do projeto. Vale movê-las para `images/spec/relatorio/` junto com as outras e ajustar os links.
+
+Se quiser, eu renomeio os arquivos; os links no relatório você ajusta.
+
+===== USUÁRIO [2026-12-07 10:03:38] =====
+<ide_opened_file>The user opened the file /home/rafastephanou/Projects/ProjetoCG/TrabalhoCG/Relatorio.md in the IDE. This may or may not be related to the current task.</ide_opened_file>
+mude os nomes pra print1 2 e 3
+
+----- CLAUDE [2026-12-07 10:03:45] -----
+Renomeei as três screenshots em `images/spec/relatorio/`, seguindo a ordem de horário:
+
+- `09-57-57` virou `print1.png`
+- `09-58-18` virou `print2.png`
+- `09-58-36` virou `print3.png`
+
+Não mexi no `Relatorio.md`, então os links ainda apontam para os nomes antigos. Troque por estas linhas:
+
+```markdown
+![alt text](images/spec/relatorio/print1.png)
+
+![alt text](images/spec/relatorio/print2.png)
+
+![alt text](images/spec/relatorio/print3.png)
+```
+
+A pasta `images/spec/relatorio/` continua fora do git, então inclua ela quando for fazer o commit.
+
+===== USUÁRIO [2026-12-07 10:13:37] =====
+Em que arqvuio tao os direitos autorais?
+
+----- CLAUDE [2026-12-07 10:13:47] -----
+Os créditos estão em [data/FONTES.txt](data/FONTES.txt). Não tem arquivo de licença na raiz do projeto.
+
+Ele lista:
+- **Texturas** do Poly Haven: rocky_terrain_02 (terreno) e red_brick (paredes).
+- **Modelos 3D** do Sketchfab, todos CC-BY-4.0: Red, Leonard (porco grande), minion pig (porco pequeno), Chuck e Bomb.
+- **Fonte** Feast of Flesh BB (freeware, uso não comercial).
+- **Áudio:** a biblioteca miniaudio (domínio público / MIT-0), a música Bad Piggies e os efeitos sonoros de Angry Birds (Rovio).
+
+Para fechar a seção "Arquivos Extras/Externos" do relatório:
+- **Balão (`balloon.obj`):** não aparece no FONTES.txt. Se foi baixado de algum site, falta o crédito.
+- **Música e efeitos sonoros:** são material da Rovio, protegido por direitos autorais. Para um trabalho acadêmico costuma bastar citar, mas vale deixar claro no relatório que são da Rovio.
+- **Arquivos originais `.glb` em `assets/`:** são de onde vieram os `.obj`, e já estão cobertos pelos créditos do FONTES.txt.
+
+===== USUÁRIO [2026-12-07 10:14:56] =====
+<ide_opened_file>The user opened the file /home/rafastephanou/Projects/ProjetoCG/TrabalhoCG/data/FONTES.txt in the IDE. This may or may not be related to the current task.</ide_opened_file>
+Preciso que tu coloque IA: na frente de todos meus commit sque nao sejam os de relatorio
+
+===== USUÁRIO [2026-12-07 10:26:21] =====
+<ide_selection>The user selected the lines 45 to 45 from /home/rafastephanou/Projects/ProjetoCG/TrabalhoCG/Relatorio.md:
+make run
+
+
+This may or may not be related to the current task.</ide_selection>
+Como faco pra comilar e executar o codiog do 0?
+
+----- CLAUDE [2026-12-07 10:26:33] -----
+No Linux, a partir de um clone novo:
+
+```bash
+# 1. Dependências (só na primeira vez; nos laboratórios do INF já estão instaladas)
+sudo apt-get install build-essential cmake libx11-dev libxrandr-dev \
+     libxinerama-dev libxcursor-dev libxcb1-dev libxext-dev \
+     libxrender-dev libxfixes-dev libxau-dev libxdmcp-dev
+
+# 2. Baixar o código
+git clone https://github.com/AlexandreIM/TrabalhoCG.git
+cd TrabalhoCG
+
+# 3. Compilar e executar
+make        # compila; o executável fica em bin/Linux/main
+make run    # executa
+```
+
+O `make` desta pasta só repassa para o CMake. Ele chama `cmake --preset default-config` e `cmake --build`, então o **cmake precisa estar instalado**. Também dá para usar o CMake direto:
+
+```bash
+cmake --workflow --preset configure-build-run
+```
+
+Algumas coisas para colocar no relatório:
+- **Rode sempre com `make run`.** Ele entra em `bin/Linux` antes de executar. O jogo carrega modelos, texturas e sons por caminhos relativos (`../../data/...`), então rodar `./bin/Linux/main` da raiz do projeto faz esses arquivos não carregarem.
+- **Compilar do zero:** `make clean`, e depois `make`. Para limpar tudo, pode apagar a pasta `build/` também.
+- **Windows:** VSCode com as extensões C/C++ e CMake Tools, mais o GCC (MinGW), e depois o botão ▶ na barra inferior.
+- **macOS:** `brew install glfw`, depois `make -f Makefile.macOS` e `make -f Makefile.macOS run`.
+
+O passo a passo completo do professor, com Windows e macOS, está em [COMPILACAO.md](COMPILACAO.md).
+
+===== USUÁRIO [2026-12-07 11:11:39] =====
+<ide_opened_file>The user opened the file /home/rafastephanou/Projects/ProjetoCG/TrabalhoCG/Relatorio.md in the IDE. This may or may not be related to the current task.</ide_opened_file>
+Faca rebase dos meus commits 
+
+<pasted_content id="e3c4">
+Código (nov/2026)
+81ba49f 'Gravidade aplicada...', 2f62700 'Vibe code: Rolling flying ball...', bf6c33f '``````dddd'
+3f634ac Prompt history
+'Prompt history added': só adiciona o histórico de prompts
+930cab2 e 3574a13
+'Observações do Professor corrigidas' e 'Ideias': mexem na especificação, que NÃO pode ser feita com IA. Não recomendo marcar.
+6d3d0df Merge
+Commit de merge automático
+</pasted_content id="e3c4">
+
+ pra IA:...
+
+----- CLAUDE [2026-12-07 11:12:02] -----
+Renomeei os commits só no seu repositório local; ainda **não enviei** para o GitHub. Agora estes cinco commits começam com "IA:":
+
+- Prompt history added
+- Vibe code: Rolling flying ball…
+- Gravidade aplicada para modo com e sem dive
+- ``````dddd
+- o Merge
+
+Comparei o código com o do GitHub e ficou idêntico, só as mensagens mudaram. As alterações que você ainda não salvou num commit (`Relatorio.md`, `prompt_history.txt` e as prints) continuam no lugar.
+
+Não coloquei "IA:" em "Ideias" e "Observações do Professor corrigidas", porque são commits da especificação. Marcar eles daria a entender que a especificação foi escrita com IA, o que o enunciado proíbe. Se mesmo assim quiser marcar, me fala.
+
+Para enviar precisa de **force push**, porque todos os commits a partir de setembro ganharam um código (hash) novo, inclusive os do Alexandre:
+
+```bash
+git push --force-with-lease origin main
+```
+
+Depois disso o Alexandre precisa sincronizar com:
+
+```bash
+git fetch && git reset --hard origin/main
+```
+
+Se ele tiver alguma alteração que ainda não enviou, precisa salvar antes de rodar isso, senão perde.
+
+Guardei a versão antiga no branch `backup-antes-rebase-ia`; se quiser desfazer, é só `git reset --hard backup-antes-rebase-ia`.
+
+Quer que eu dê o force push?
+
+===== USUÁRIO [2026-12-07 12:53:45] =====
+Sim
+
+----- CLAUDE [2026-12-07 12:54:02] -----
+O force push foi feito, e o GitHub agora tem o histórico com os "IA:" nos seus commits. O seu `main` está igual ao `origin/main`.
+
+Avise o Alexandre para rodar, antes de fazer qualquer commit novo:
+
+```bash
+git fetch && git reset --hard origin/main
+```
+
+Se ele tiver alguma alteração ainda não enviada, precisa salvar antes de rodar o comando, senão perde.
+
+O branch `backup-antes-rebase-ia`, com o histórico antigo, ficou só no seu computador. Quando tiver certeza de que está tudo certo, pode apagar com `git branch -D backup-antes-rebase-ia`.
+>>>>>>> 0161382b55f62c0ac179f78b9c18d72ca3ba9717

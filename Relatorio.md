@@ -2,6 +2,7 @@
 
 A aplicação desenvolvida é um jogo de computador inspirado nos jogos Tiny Wings e Haste. Esses jogos usam um terreno irregular para que o personagem acelere nas descidas do terreno para saltar longas distâncias com as subidas. Nosso jogo usa essa mesma ideia, assim como o objetivo em Tiny Wings de "fugir" do anoitecer, mas em 3D, como Haste. Os personagens e objetos são modelos 3D públicos da franquia Angry Birds, para seguir a ideia de Tiny Wings, cujo personagem também é um pássaro.
 
+<<<<<<< HEAD
 ### Geração de terreno: 
 Nosso terreno é gerado com superfícies de bézier bicúbicas. 
 Em vez de 4 pontos de controles, temos 16, dos quais 4 são nós.
@@ -51,6 +52,12 @@ Aterrizagem: A velocidade é dividida entre a parte paralela à inclinação do 
 # Funcionalidade Extra
 
 
+=======
+# Funcionalidade Extra
+
+
+
+>>>>>>> 0161382b55f62c0ac179f78b9c18d72ca3ba9717
 # Contribuições de cada membro
 
 ### Alexandre
@@ -59,6 +66,7 @@ Aterrizagem: A velocidade é dividida entre a parte paralela à inclinação do 
 - Condição de Vitória/Derrota (Anoitecer)
 - Fim de Jogo (Tela "Game Over")
 
+<<<<<<< HEAD
 # Uso de IA
 
 ### Claude
@@ -74,3 +82,43 @@ ClaudeCode foi utilizado para escrita e modificação do código da implementaç
 
 
 # Arquivos Extras/Externos
+=======
+
+### Rafael 
+- Geração do terreno procedural
+- Mecânicas de movimento do player
+- Movimentação em Curvas de Bézier dos coletáveis 
+- Extras: Mar, textura no terreno, efeitos sonoros, efeito dos coletáveis, importação de modelos 3d e fontes 
+
+# Uso de IA
+### Claude
+ClaudeCode foi utilizado para escrita e modificação do código da implementação do trabalho. Muito útil para a implementação, escreve código rapidamente e raramente erra, mas precisa de instruções claras e objetivas para conseguir o resultado que se espera.
+
+Também usamos o Claude pra melhor entender conceitos e explicar partes complexas do código. 
+
+# Imagens da Aplicação
+![alt text](images/spec/relatorio/Screenshot from 2026-12-07 09-57-57.png)
+
+![alt text](images/spec/relatorio/Screenshot from 2026-12-07 09-58-18.png)
+
+![alt text](images/spec/relatorio/Screenshot from 2026-12-07 09-58-36.png)
+
+
+# Manual
+Botão esquerdo: Comando de dive
+Botao direito: Segurar ele permite girar a câmera
+F: Alterna entre tela cheia
+Esc: Fechar o jogo
+
+# Compilação e Execução
+make 
+make run 
+
+# Arquivos Extras/Externos
+
+sudo apt-get install build-essential cmake libx11-dev libxrandr-dev \
+     libxinerama-dev libxcursor-dev libxcb1-dev libxext-dev \
+     libxrender-dev libxfixes-dev libxau-dev libxdmcp-dev
+
+     
+>>>>>>> 0161382b55f62c0ac179f78b9c18d72ca3ba9717
