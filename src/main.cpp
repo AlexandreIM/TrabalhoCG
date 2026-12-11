@@ -239,6 +239,36 @@ float g_CameraDistance = 10.0f; // Distância da câmera para o jogador
 
 float g_CameraFieldOfView = CAMERA_FOV_MIN; // FOV atual, suavizado
 
+// Pause e câmera livre. Com o jogo pausado (tecla ESC), a simulação congela
+// e a câmera passa a ser uma câmera livre, de primeira pessoa: o mouse gira
+// a direção de visão (yaw e pitch) e o teclado move a câmera (WASD, Espaço e
+// Shift). Ela é a segunda câmera do jogo, bem diferente da câmera que segue o
+// jogador (look-at). Ao pausar, ela começa exatamente onde a câmera de
+// seguir estava; ao continuar, a câmera volta suavemente para trás do
+// jogador. Veja EnterPause(), UpdateFreeCamera() e main().
+#define FREE_CAMERA_SPEED       10.0f  // Velocidade de deslocamento da câmera livre, em unidades por segundo
+#define FREE_CAMERA_SENSITIVITY 0.003f // Radianos de rotação por pixel de movimento do mouse
+#define FREE_CAMERA_MAX_PITCH   (3.141592f/2 - 0.15f) // Limite do pitch: olhar exatamente para cima ou para baixo geraria NaN (veja g_CameraPhi)
+#define FREE_CAMERA_MAX_RADIUS  40.0f  // Distância máxima até o jogador: o terreno e as sombras só existem perto dele
+#define CAMERA_RESUME_TIME      0.5f   // Duração da volta da câmera para trás do jogador, em segundos
+
+bool      g_Paused = false;
+glm::vec4 g_FreeCameraPosition = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+float     g_FreeCameraYaw   = 0.0f; // Ângulo no plano XZ, a partir do eixo +z (como g_CameraTheta)
+float     g_FreeCameraPitch = 0.0f; // Ângulo acima do plano XZ
+float     g_CameraResumeBlend = 0.0f; // 1 logo após continuar o jogo, diminuindo até 0: mistura da câmera livre com a de seguir
+
+// Posição e direção da câmera no último quadro, para a câmera livre começar
+// exatamente onde a câmera estava ao pausar.
+glm::vec4 g_LastCameraPosition = glm::vec4(0.0f, 0.0f, 10.0f, 1.0f);
+glm::vec4 g_LastCameraView     = glm::vec4(0.0f, 0.0f, -1.0f, 0.0f);
+
+void      EnterPause();
+void      LeavePause();
+glm::vec4 FreeCameraDirection();
+void      UpdateFreeCamera(GLFWwindow* window, float delta_t, glm::vec4 player_position);
+void      TextRendering_ShowPause(GLFWwindow* window);
+
 // Variáveis que controlam rotação do antebraço
 float g_ForearmAngleZ = 0.0f;
 float g_ForearmAngleX = 0.0f;
@@ -779,8 +809,9 @@ int main(int argc, char* argv[])
         previous_time = current_time;
         // Após o pôr do sol (fim de jogo), a simulação fica congelada até o
         // jogador pressionar R. A cena continua sendo desenhada, e a câmera
-        // continua respondendo ao mouse.
-        if (!g_GameOver)
+        // continua respondendo ao mouse. Com o jogo pausado, a simulação
+        // também fica congelada.
+        if (!g_GameOver && !g_Paused)
         {
             glm::vec4 previous_position = glm::vec4(g_PlayerX, g_PlayerY, g_PlayerZ, 1.0f);
             UpdatePlayer(delta_t);
@@ -859,6 +890,39 @@ int main(int argc, char* argv[])
 
         glm::vec4 camera_view_vector = camera_lookat_l - camera_position_c; // Vetor "view", sentido para onde a câmera está virada
         glm::vec4 camera_up_vector   = glm::vec4(0.0f,1.0f,0.0f,0.0f); // Vetor "up" fixado para apontar para o "céu" (eito Y global)
+
+        if (g_Paused)
+        {
+            // Jogo pausado: usamos a câmera livre no lugar da câmera de seguir.
+            UpdateFreeCamera(window, delta_t, player_position);
+            camera_position_c  = g_FreeCameraPosition;
+            camera_view_vector = FreeCameraDirection();
+        }
+        else if (g_CameraResumeBlend > 0.0f)
+        {
+            // Logo após continuar o jogo, a câmera volta suavemente da posição
+            // da câmera livre para trás do jogador. Interpolamos a posição da
+            // câmera e o ponto para onde ela olha entre as duas câmeras. O
+            // ponto da câmera livre fica à frente dela, na direção de visão.
+            // O peso s começa em 1 (só a câmera livre) e cai até 0 (só a câmera
+            // de seguir) em CAMERA_RESUME_TIME segundos, com smoothstep()
+            // para que a câmera comece e termine o movimento devagar.
+            g_CameraResumeBlend = std::max(0.0f, g_CameraResumeBlend - delta_t / CAMERA_RESUME_TIME);
+            float b = g_CameraResumeBlend;
+            float s = b * b * (3.0f - 2.0f * b);
+
+            glm::vec4 free_lookat = g_FreeCameraPosition + FreeCameraDirection() * g_CameraDistance;
+            glm::vec4 position = camera_position_c + (g_FreeCameraPosition - camera_position_c) * s;
+            glm::vec4 lookat   = camera_lookat_l   + (free_lookat          - camera_lookat_l)   * s;
+
+            camera_position_c  = position;
+            camera_view_vector = lookat - position;
+        }
+
+        // Guardamos a câmera deste quadro: se o jogo for pausado, a câmera
+        // livre começa daqui (veja EnterPause()).
+        g_LastCameraPosition = camera_position_c;
+        g_LastCameraView     = camera_view_vector;
 
         // Computamos a matriz "View" utilizando os parâmetros da câmera para
         // definir o sistema de coordenadas da câmera.  Veja slides 2-14, 184-190 e 236-242 do documento Aula_08_Sistemas_de_Coordenadas.pdf.
@@ -1037,6 +1101,10 @@ int main(int argc, char* argv[])
         // Na tela de fim de jogo, imprimimos a mensagem no centro da tela.
         if (g_GameOver)
             TextRendering_ShowGameOver(window);
+
+        // Na tela de pause, imprimimos o título e os controles.
+        if (g_Paused)
+            TextRendering_ShowPause(window);
 
         // Imprimimos na tela informação sobre o número de quadros renderizados
         // por segundo (frames per second).
@@ -1884,6 +1952,85 @@ void DrawSunHUD(GLFWwindow* window)
     glDisable(GL_BLEND);
     glEnable(GL_CULL_FACE);
     glEnable(GL_DEPTH_TEST);
+}
+
+// Pausa o jogo e liga a câmera livre. Para que a imagem não salte, a câmera
+// livre começa exatamente onde a câmera estava no último quadro: mesma
+// posição e mesma direção de visão. Yaw e pitch são obtidos da direção v
+// (normalizada), invertendo as fórmulas de FreeCameraDirection():
+// v.y = sin(pitch), e (v.x, v.z) = cos(pitch) * (sin(yaw), cos(yaw)).
+void EnterPause()
+{
+    glm::vec4 v = g_LastCameraView / norm(g_LastCameraView);
+
+    g_FreeCameraPosition = g_LastCameraPosition;
+    g_FreeCameraPitch    = asinf(std::max(-1.0f, std::min(1.0f, v.y)));
+    g_FreeCameraPitch    = std::max(-FREE_CAMERA_MAX_PITCH, std::min(FREE_CAMERA_MAX_PITCH, g_FreeCameraPitch));
+    g_FreeCameraYaw      = atan2f(v.x, v.z);
+
+    g_Paused = true;
+}
+
+// Continua o jogo. A câmera volta para trás do jogador em
+// CAMERA_RESUME_TIME segundos (veja main()). As variáveis da câmera de
+// seguir (g_CameraTheta, g_CameraPhi, g_CameraDistance) não são alteradas
+// pela câmera livre, então ela volta exatamente para onde estava.
+void LeavePause()
+{
+    g_Paused = false;
+    g_CameraResumeBlend = 1.0f;
+}
+
+// Direção de visão da câmera livre, um vetor unitário, em coordenadas
+// esféricas: yaw é o ângulo no plano XZ a partir do eixo +z, e pitch é o
+// ângulo acima desse plano.
+glm::vec4 FreeCameraDirection()
+{
+    return glm::vec4(cosf(g_FreeCameraPitch) * sinf(g_FreeCameraYaw),
+                     sinf(g_FreeCameraPitch),
+                     cosf(g_FreeCameraPitch) * cosf(g_FreeCameraYaw),
+                     0.0f);
+}
+
+// Move a câmera livre de acordo com as teclas seguradas:
+//   W/S: para frente e para trás, na direção de visão (inclusive para cima ou
+//        para baixo, se a câmera estiver inclinada);
+//   A/D: para os lados, na direção "direita" da câmera, d × up;
+//   Espaço/Shift esquerdo: para cima e para baixo, no eixo y global.
+// Usamos glfwGetKey(), que diz se a tecla está pressionada agora; o
+// KeyCallback() só avisa quando ela é pressionada ou solta. O deslocamento é
+// FREE_CAMERA_SPEED * delta_t, então a velocidade não depende da taxa de
+// quadros. A direção do mouse é tratada em CursorPosCallback().
+//
+// A câmera é mantida a no máximo FREE_CAMERA_MAX_RADIUS do jogador, pois o
+// terreno e o shadow map só existem perto dele, e acima do terreno.
+void UpdateFreeCamera(GLFWwindow* window, float delta_t, glm::vec4 player_position)
+{
+    glm::vec4 forward = FreeCameraDirection();
+    glm::vec4 up      = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
+    glm::vec4 right   = crossproduct(forward, up);
+    right = right / norm(right); // Nunca nulo: o pitch é limitado, então forward nunca é paralelo a up
+
+    glm::vec4 move = glm::vec4(0.0f, 0.0f, 0.0f, 0.0f);
+    if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS)          move += forward;
+    if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS)          move -= forward;
+    if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS)          move += right;
+    if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS)          move -= right;
+    if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS)      move += up;
+    if (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS) move -= up;
+
+    // Normalizamos, para que andar na diagonal não seja mais rápido.
+    float length = norm(move);
+    if (length > 0.0f)
+        g_FreeCameraPosition += move / length * (FREE_CAMERA_SPEED * delta_t);
+
+    glm::vec4 offset = g_FreeCameraPosition - player_position;
+    float distance = norm(offset);
+    if (distance > FREE_CAMERA_MAX_RADIUS)
+        g_FreeCameraPosition = player_position + offset / distance * FREE_CAMERA_MAX_RADIUS;
+
+    float min_y = TerrainHeight(g_FreeCameraPosition.x, g_FreeCameraPosition.z) + CAMERA_MIN_CLEARANCE;
+    g_FreeCameraPosition.y = std::max(g_FreeCameraPosition.y, min_y);
 }
 
 // Número pseudoaleatório em [0,1], para as partículas (não precisa ser
@@ -3258,7 +3405,17 @@ void CursorPosCallback(GLFWwindow* window, double xpos, double ypos)
     g_LastCursorPosX = xpos;
     g_LastCursorPosY = ypos;
 
-    if (!g_RightMouseButtonPressed)
+    if (g_Paused)
+    {
+        // Jogo pausado: o mouse gira a câmera livre. Mover o mouse para a
+        // direita vira a câmera para a direita (yaw diminui), e para cima a
+        // inclina para cima (pitch aumenta; em coordenadas de tela, y cresce
+        // para baixo). O rumo do jogador não muda.
+        g_FreeCameraYaw   -= FREE_CAMERA_SENSITIVITY * dx;
+        g_FreeCameraPitch -= FREE_CAMERA_SENSITIVITY * dy;
+        g_FreeCameraPitch  = std::max(-FREE_CAMERA_MAX_PITCH, std::min(FREE_CAMERA_MAX_PITCH, g_FreeCameraPitch));
+    }
+    else if (!g_RightMouseButtonPressed)
     {
         // Mover o mouse para a direita vira o jogador para a direita (+z),
         // o que diminui o rumo. O rumo é limitado, para que o jogador sempre
@@ -3322,8 +3479,18 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
     Correcao_KeyCallback(key, action, mod);
     // =======================
 
-    // Se o usuário pressionar a tecla ESC, fechamos a janela.
+    // A tecla ESC pausa e continua o jogo (veja EnterPause()). Não é
+    // possível pausar na tela de fim de jogo.
     if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
+    {
+        if (g_Paused)
+            LeavePause();
+        else if (!g_GameOver)
+            EnterPause();
+    }
+
+    // Com o jogo pausado, a tecla Q fecha a janela, encerrando o jogo.
+    if (key == GLFW_KEY_Q && action == GLFW_PRESS && g_Paused)
         glfwSetWindowShouldClose(window, GL_TRUE);
 
     // Se o usuário pressionar a tecla F, alternamos entre tela cheia e janela.
@@ -3689,6 +3856,47 @@ void TextRendering_ShowClock(GLFWwindow* window)
 // scale de TextRendering_PrintString() multiplica o tamanho das letras, então
 // a largura de um texto de n caracteres é n * largura_do_caractere * scale.
 // Para centralizá-lo, ele começa em x = -largura/2.
+// Escrevemos no centro da tela a tela de pause: o título "PAUSADO", com a
+// fonte de destaque e o mesmo estilo da distância e do relógio
+// (amarelo-alaranjado com sombra preta, veja TextRendering_ShowDistance()),
+// e abaixo dele os controles da câmera livre, em branco com sombra.
+void TextRendering_ShowPause(GLFWwindow* window)
+{
+    const float title_height = 96.0f; // Altura dos caracteres do título, em pixels
+    const char* title = "PAUSADO";
+
+    int width, height;
+    glfwGetWindowSize(window, &width, &height);
+
+    float title_width = TextRendering_DisplayStringWidth(window, title, title_height);
+    float x = -title_width / 2;
+    float y = 0.1f;
+
+    float shadow = 4.0f; // Deslocamento da sombra, em pixels
+    TextRendering_SetColor(0.0f, 0.0f, 0.0f);
+    TextRendering_PrintDisplayString(window, title, x + shadow * 2.0f / width, y - shadow * 2.0f / height, title_height);
+    TextRendering_SetColor(1.0f, 0.65f, 0.1f);
+    TextRendering_PrintDisplayString(window, title, x, y, title_height);
+    TextRendering_SetColor(0.0f, 0.0f, 0.0f);
+
+    // Linhas de controles, centralizadas (veja TextRendering_ShowGameOver()).
+    const char* lines[] = {
+        "Mouse: olhar   WASD: mover   Espaco/Shift: subir/descer",
+        "ESC: continuar   Q: sair do jogo",
+    };
+    const float scale = 1.1f;
+    float lineheight = TextRendering_LineHeight(window);
+    float charwidth  = TextRendering_CharWidth(window);
+
+    float line_y = y - 2.0f * lineheight;
+    for (const char* line : lines)
+    {
+        float line_width = strlen(line) * charwidth * scale;
+        TextRendering_PrintStringWithShadow(window, line, -line_width / 2, line_y, scale);
+        line_y -= 1.5f * lineheight * scale;
+    }
+}
+
 void TextRendering_ShowGameOver(GLFWwindow* window)
 {
     const char* title    = g_GameOverMessage; // "A noite chegou..." ou "Tomou banho"
