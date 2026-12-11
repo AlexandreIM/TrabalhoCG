@@ -4,7 +4,7 @@ A aplicação desenvolvida é um jogo de computador inspirado nos jogos Tiny Win
 
 # Funcionalidade Extra
 
-
+A funcionalidade extra é as sombras dos objetos influenciadas pela posição dinâmica do Sol. As sombras são geradas por Lambert quantizado com três faixas para simular toon shading, com um shadow map calculado a partir da perspectiva do Sol para obter a direção correta da sombra. O Sol se move ao oeste (frente do personagem) com o tempo e volta ao leste (atrás do personagem) com distância percorrida, e as sombras se movem de acordo com essa movimentação.
 
 # Contribuições de cada membro
 
