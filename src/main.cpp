@@ -326,12 +326,14 @@ float g_PlayerMinSpeed = PLAYER_MIN_SPEED; // Limite inferior atual: maior que P
 #define OCEAN_HALF_SIZE 150.0f // Meia largura do plano do oceano, que acompanha o jogador
 
 // Estado do sol. Ele se move no plano vertical que contém o eixo x, e sua
-// posição é dada por um único ângulo: 0 é o horizonte leste (+x, para onde o
-// jogador avança), pi/2 é o pico (+y) e pi é o horizonte oeste (-x), onde o
-// sol se põe e o jogo acaba. Com o passar do tempo o sol avança para oeste,
-// e cada unidade que o jogador percorre em +x o traz de volta para leste.
-// Isto é, o tempo de dia que resta, pi - ângulo, diminui com o tempo e
-// aumenta com a distância percorrida. Veja UpdateSun().
+// posição é dada por um único ângulo: 0 é o horizonte leste (-x, atrás do
+// jogador), pi/2 é o pico (+y) e pi é o horizonte oeste (+x, para onde o
+// jogador avança), onde o sol se põe, à frente do jogador, e o jogo acaba.
+// Com o passar do tempo o sol avança para oeste, descendo à frente do
+// jogador, e cada unidade que o jogador percorre em +x, perseguindo o sol, o
+// traz de volta para leste. Isto é, o tempo de dia que resta, pi - ângulo,
+// diminui com o tempo e aumenta com a distância percorrida. Veja UpdateSun()
+// e SunDirection().
 #define SUN_START_ANGLE    1.0471976f // Ângulo inicial (60 graus): começo da "manhã"
 #define SUN_ANGLE_PER_UNIT 0.015f     // Radianos que o sol volta para leste a cada unidade percorrida pelo jogador em +x
 
@@ -346,7 +348,7 @@ float g_PlayerMinSpeed = PLAYER_MIN_SPEED; // Limite inferior atual: maior que P
 #define SUN_RAMP_TIME               120.0f  // Tempo de partida, em segundos, no qual a dificuldade chega ao limite
 #define SUN_START_TIME_RATE (SUN_START_EQUILIBRIUM_SPEED * SUN_ANGLE_PER_UNIT) // 0.15 radianos por segundo
 #define SUN_MAX_TIME_RATE   (SUN_MAX_EQUILIBRIUM_SPEED   * SUN_ANGLE_PER_UNIT) // 0.42 radianos por segundo
-#define SUN_MIN_ANGLE      0.1f       // O sol não volta para antes de ~34 graus: limita a "reserva" de dia que o jogador acumula
+#define SUN_MIN_ANGLE      0.1f       // O sol não volta para antes de ~6 graus acima do horizonte leste: limita a "reserva" de dia que o jogador acumula
 #define SUN_SET_ANGLE   3.141592f  // Ângulo do pôr do sol, que encerra o jogo
 #define SUN_TILT_Z      0.2f       // Inclinação do plano do sol para +z, para que o relevo não fique sem sombreamento quando o sol estiver no pico
 #define SUN_DISTANCE    120.0f     // Distância do sol desenhado até a câmera. Deve ser menor que a do far plane.
@@ -2265,9 +2267,10 @@ void DrawSleepingZs(glm::mat4 view, glm::vec4 player_position)
 // SunTimeRate() / SUN_ANGLE_PER_UNIT unidades por segundo: 10 no início,
 // crescendo com o tempo de partida até no máximo 28. Como conta só
 // o deslocamento em x, desviar para os lados (rumo diferente de zero) ou
-// subir e cair não ajuda: só avançar para leste adia o pôr do sol. O avanço
-// é medido pela posição, e não pela velocidade, para que a regra seja
-// exatamente "distância percorrida". Quando o sol se põe, o jogo reinicia.
+// subir e cair não ajuda: só avançar em +x (para oeste, perseguindo o sol)
+// adia o pôr do sol. O avanço é medido pela posição, e não pela velocidade,
+// para que a regra seja exatamente "distância percorrida". Quando o sol se
+// põe, o jogo acaba (tela de fim de jogo).
 void UpdateSun(float delta_t)
 {
     float dx = g_PlayerX - g_SunPreviousPlayerX;
@@ -2292,7 +2295,10 @@ void UpdateSun(float delta_t)
 
 // Vetor unitário que aponta para o sol, a partir de qualquer ponto da cena (a
 // luz do sol é direcional, pois ele está muito longe). No plano XY ele é
-// (cos, sin) do ângulo do sol; a pequena componente z inclina esse plano.
+// (-cos, sin) do ângulo do sol: o sinal negativo em x faz o sol nascer em -x
+// (leste, atrás do jogador) e se pôr em +x (oeste, à frente dele), onde a
+// câmera olha. A pequena componente z inclina esse plano. A luz, o sol
+// desenhado e as sombras usam todos esta direção.
 glm::vec4 SunDirection()
 {
     glm::vec4 direction = glm::vec4(-cosf(g_SunAngle), sinf(g_SunAngle), SUN_TILT_Z, 0.0f);
