@@ -1,39 +1,57 @@
-# Computação Gráfica e Visualização I (INF01047) - INF/UFRGS
+# Aplicação Desenvolvida
 
-Este repositório contém o código base para o trabalho final. O enunciado completo do trabalho final está no Moodle:
+A aplicação desenvolvida é um jogo de computador inspirado nos jogos Tiny Wings e Haste. Esses jogos usam um terreno irregular para que o personagem acelere nas descidas do terreno para saltar longas distâncias com as subidas. Nosso jogo usa essa mesma ideia, assim como o objetivo em Tiny Wings de "fugir" do anoitecer, mas em 3D, como Haste. Os personagens e objetos são modelos 3D públicos da franquia Angry Birds, para seguir a ideia de Tiny Wings, cujo personagem também é um pássaro.
 
-https://moodle.ufrgs.br/mod/assign/view.php?id=6302370
+# Funcionalidade Extra
+
+A funcionalidade extra é as sombras dos objetos influenciadas pela posição dinâmica do Sol. As sombras são geradas por Lambert quantizado com três faixas para simular toon shading, com um shadow map calculado a partir da perspectiva do Sol para obter a direção correta da sombra. O Sol se move ao oeste (frente do personagem) com o tempo e volta ao leste (atrás do personagem) com distância percorrida, e as sombras se movem de acordo com essa movimentação.
+
+# Contribuições de cada membro
+
+### Alexandre
+- Sombras "Toon Shading" (Lambert quantizado)
+- Sol dinâmico (Fonte de Luz)
+- Condição de Vitória/Derrota (Anoitecer)
+- Fim de Jogo (Tela "Game Over")
+- Tela de Pause e Câmera Livre
 
 
-### Compilação e execução
+### Rafael 
+- Geração do terreno procedural
+- Mecânicas de movimento do player
+- Movimentação em Curvas de Bézier dos coletáveis 
+- Extras: Mar, textura no terreno, efeitos sonoros, efeito dos coletáveis, importação de modelos 3d e fontes 
 
-**Linux**
+# Uso de IA
+### Claude
+ClaudeCode foi utilizado para escrita e modificação do código da implementação do trabalho. Muito útil para a implementação, escreve código rapidamente e raramente erra, mas precisa de instruções claras e objetivas para conseguir o resultado que se espera.
 
-Instale as dependências (Ubuntu):
+Também usamos o Claude pra melhor entender conceitos e explicar partes complexas do código. 
 
-```bash
-sudo apt-get install build-essential make cmake libx11-dev libxrandr-dev \
-                     libxinerama-dev libxcursor-dev libxcb1-dev libxext-dev \
-                     libxrender-dev libxfixes-dev libxau-dev libxdmcp-dev
-```
+# Imagens da Aplicação
+![alt text](images/spec/relatorio/print1.png)
 
-Na raiz do projeto, compile e execute com:
+![alt text](images/spec/relatorio/print2.png)
 
-```bash
-make        # compila; gera bin/Linux/main
-make run    # compila, se necessário, e executa
-```
+![alt text](images/spec/relatorio/print3.png)
 
-Ou, de forma equivalente, com o CMake:
 
-```bash
-cmake --workflow --preset configure-build-run
-```
+# Manual
+- Botão esquerdo: Comando de dive
+- Botao direito: Segurar ele permite girar a câmera
+- F: Alterna entre tela cheia
+- Esc: Pausar o jogo
+- WASD: Move câmera (em pause)
+- Q: Fechar o jogo (em pause)
 
-O programa deve ser executado a partir de `bin/Linux`, pois carrega modelos, texturas e shaders por caminhos relativos. Os comandos acima já fazem isso.
+# Compilação e Execução
+make 
+make run 
 
-**Windows**
+# Arquivos Extras/Externos
 
-Com VSCode, GCC (MinGW) e CMake instalados, abra a pasta do projeto, instale as extensões `ms-vscode.cpptools` e `ms-vscode.cmake-tools` e clique em "Play" na barra inferior. O caminho do projeto não pode conter espaços.
+sudo apt-get install build-essential cmake libx11-dev libxrandr-dev \
+     libxinerama-dev libxcursor-dev libxcb1-dev libxext-dev \
+     libxrender-dev libxfixes-dev libxau-dev libxdmcp-dev
 
-Instruções detalhadas: [COMPILACAO.md](COMPILACAO.md).
+     
